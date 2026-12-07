@@ -3,6 +3,11 @@ const dialog = document.querySelector('#door-dialog');
 const body = dialog.querySelector('.dialog-content');
 let opening = false;
 let opener;
+const scratch = board.classList.contains('scratch-board');
+
+if (scratch && dialog.showModal) {
+  for (const field of board.querySelectorAll('a.flap')) enableScratching(field);
+}
 
 dialog.querySelector('button').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', event => {
@@ -23,6 +28,11 @@ board.addEventListener('click', async event => {
   if (!door || event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
       event.metaKey || event.shiftKey || event.altKey || !dialog.showModal) return;
   event.preventDefault();
+  if (scratch && event.detail !== 0) return;
+  openDoor(door);
+});
+
+async function openDoor(door) {
   if (opening || dialog.open) return;
   opening = true;
   opener = door;
@@ -36,7 +46,7 @@ board.addEventListener('click', async event => {
     dialog.querySelector('h2').textContent = heading.textContent;
     body.replaceChildren(content);
     const animate = door.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (animate) await swingOpen(door, door.getBoundingClientRect());
+    if (animate && !scratch) await swingOpen(door, door.getBoundingClientRect());
     const from = door.getBoundingClientRect();
     dialog.showModal();
     body.scrollTop = 0;
@@ -52,7 +62,71 @@ board.addEventListener('click', async event => {
   } finally {
     opening = false;
   }
-});
+}
+
+function enableScratching(field) {
+  const foil = document.createElement('canvas');
+  foil.setAttribute('aria-hidden', 'true');
+  field.prepend(foil);
+  const ctx = foil.getContext('2d', {willReadFrequently:true});
+  let pointer = null;
+  let last;
+
+  function reset() {
+    // Sample a small foil surface; the completion threshold measures actual erased area.
+    const rect = field.getBoundingClientRect();
+    foil.width = Math.max(24, Math.round(100 * rect.width / Math.max(rect.width, rect.height, 1)));
+    foil.height = Math.max(24, Math.round(100 * rect.height / Math.max(rect.width, rect.height, 1)));
+    const silver = ctx.createLinearGradient(0, 0, foil.width, foil.height);
+    silver.addColorStop(0, '#9ba6a2');
+    silver.addColorStop(.45, '#e1e6e2');
+    silver.addColorStop(1, '#98a4a0');
+    ctx.fillStyle = silver;
+    ctx.fillRect(0, 0, foil.width, foil.height);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineCap = 'round';
+  }
+  reset();
+  function rub(event) {
+    const rect = foil.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * foil.width / rect.width;
+    const y = (event.clientY - rect.top) * foil.height / rect.height;
+    const radius = Math.max(5, Math.min(foil.width, foil.height) * .17);
+    ctx.lineWidth = radius * 2;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(x,y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x,y,radius,0,Math.PI*2);
+    ctx.fill();
+    last = {x,y};
+    const pixels = ctx.getImageData(0,0,foil.width,foil.height).data;
+    let cleared = 0;
+    for (let i=3; i<pixels.length; i+=4) if (pixels[i]<128) cleared++;
+    if (cleared >= foil.width * foil.height * .45) {
+      pointer = null;
+      ctx.clearRect(0,0,foil.width,foil.height);
+      dialog.addEventListener('close', reset, {once:true});
+      openDoor(field);
+    }
+  }
+  field.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !event.isPrimary || opening || dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    field.focus({preventScroll:true});
+    field.setPointerCapture(event.pointerId);
+    pointer = event.pointerId;
+    const rect = foil.getBoundingClientRect();
+    last = {x:(event.clientX-rect.left)*foil.width/rect.width,y:(event.clientY-rect.top)*foil.height/rect.height};
+    rub(event);
+  });
+  field.addEventListener('pointermove', event => {
+    if (pointer === event.pointerId && !opening && !dialog.open) rub(event);
+  });
+  field.addEventListener('lostpointercapture', () => { pointer = null; });
+  field.addEventListener('dragstart', event => event.preventDefault());
+}
 
 async function swingOpen(door, bounds) {
   const hinge = document.createElement('div');

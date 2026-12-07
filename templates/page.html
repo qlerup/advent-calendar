@@ -6,7 +6,7 @@
 <body{% if immersive %} class="calendar-screen"{% endif %}>
 {% if not immersive %}<header><img src="{{ url_for('static',filename='advent-calendar.png') }}" alt="" width="40" height="40" style="display:inline-block;vertical-align:middle;border-radius:8px"> Advent Calendar</header>{% endif %}<main>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{ session.csrf }}">{% endmacro %}
-{% macro label(n) %}{{ 'Låge ' ~ n if n<=24 else (n-24) ~ '. advent' }}{% endmacro %}
+{% macro label(n) %}{{ ('Felt ' if cal.kind == 'scratch' else 'Låge ') ~ n if n<=24 else (n-24) ~ '. advent' }}{% endmacro %}
 {% if credentials %}<a href="{{ url_for('edit',cid=cal.id) }}">← Tilbage til kalenderen</a><h1>Modtagerlogin oprettet</h1><section class="cover-form"><h2>Del med modtageren</h2><label>Loginlink<input readonly value="{{ share }}"></label><p>Brugernavn <strong>{{ username }}</strong></p><p>Midlertidig adgangskode <strong>{{ password }}</strong></p><p>Adgangen gælder til og med {{ expires.strftime('%d.%m.%Y') }}.</p><p>Send linket til modtageren, og del startkoden separat. Modtageren vælger sin egen adgangskode ved første login.</p></section>
 {% elif guest_login or first_password %}<h1>{{ 'Vælg din nye adgangskode' if first_password else 'Åbn din julekalender' }}</h1>{% if error %}<p role="alert">{{ error }}</p>{% endif %}<form method="post">{{ csrf() }}{% if guest_login %}<label>Brugernavn<input name="username" autocomplete="username" value="{{ username }}" required></label>{% endif %}<label>{{ 'Ny adgangskode (mindst 12 tegn)' if first_password else 'Adgangskode' }}<input type="password" maxlength="128" name="password" autocomplete="{{ 'new-password' if first_password else 'current-password' }}" required></label>{% if first_password %}<label>Gentag adgangskoden<input type="password" name="confirm" autocomplete="new-password" required></label>{% endif %}<button>{{ 'Gem og åbn kalender' if first_password else 'Log ind' }}</button></form>
 {% elif login %}<h1>Åbn Advent Calendar</h1><p>Log ind i FjordHub, og vælg Advent Calendar for at oprette din kalender.</p>
@@ -15,6 +15,7 @@
 {% elif immersive %}
 <div class="screen-bar">
   <h1>{{ cal.title|read }}</h1>
+  {% if cal.kind == 'scratch' %}<small>Skrab et åbent felt med fingeren eller musen.</small>{% endif %}
   {% if preview %}<a href="{{ url_for('edit',cid=cal.id) }}">← Redigering</a>
   <details class="screen-settings"><summary>Testdato</summary>
     <form class="preview-tools" method="get">
@@ -33,4 +34,7 @@
 {% if today >= days|max %}<p><a class="calendar-download" href="{{ url_for('owner_download',cid=cal.id) if editing else url_for('preview_download',cid=cal.id,dato=today) if preview else url_for('guest_download',token=token) }}">Download hele kalenderen</a></p>{% endif %}
 {% include 'calendar.html' %}
 {% else %}<h1>{{ 'Alle julekalendere' if all_calendars else 'Mine julekalendere' }}</h1>{% if session.role=='admin' %}<a href="{{ url_for('home') if all_calendars else url_for('home',alle=1) }}">{{ 'Vis mine kalendere' if all_calendars else 'Administrer alle kalendere' }}</a>{% endif %}{% for row in rows %}<p><a href="{{ url_for('edit',cid=row.id) }}">{{ row.title|read }} · {{ row.year }}</a></p>{% endfor %}
-<h2>Opret julekalender</h2><form method="post">{{ csrf() }}<label>Kalenderens navn<input name="title" maxlength="160" required placeholder="Jul hos familien"></label><label>År<input type="number" min="2000" max="9999" name="year" required value="{{ year }}"></label><label><input type="checkbox" name="advent"> Tilføj fire adventslåger ud over de 24 decemberlåger</label><button>Opret kalender</button></form>{% endif %}</main></html>
+<h2>Opret julekalender</h2><form method="post">{{ csrf() }}<label>Kalendertype<select name="kind" class="calendar-kind">
+  <option value="doors">Lågekalender</option>
+  <option value="scratch">Skrabekalender</option>
+</select></label><label>Kalenderens navn<input name="title" maxlength="160" required placeholder="Jul hos familien"></label><label>År<input type="number" min="2000" max="9999" name="year" required value="{{ year }}"></label><label><input type="checkbox" name="advent"> Tilføj fire adventslåger ud over de 24 decemberlåger</label><button>Opret kalender</button></form>{% endif %}</main></html>

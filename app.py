@@ -55,6 +55,10 @@ with app.app_context():
     CREATE TABLE IF NOT EXISTS covers (calendar TEXT PRIMARY KEY, image BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS doors (calendar TEXT, number INTEGER, body BLOB, link BLOB, PRIMARY KEY(calendar,number));
     CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
+    with db():
+        db().execute('BEGIN IMMEDIATE')
+        if 'kind' not in {row['name'] for row in db().execute('PRAGMA table_info(calendars)')}:
+            db().execute("ALTER TABLE calendars ADD COLUMN kind TEXT NOT NULL DEFAULT 'doors'")
 
 
 def encrypt(value):
@@ -152,7 +156,11 @@ def home():
             abort(400)
         token, cid = secrets.token_urlsafe(32), secrets.token_hex(16)
         with db():
-            db().execute('INSERT INTO calendars VALUES(?,?,?,?,?,?,?)',(cid,session['owner'],encrypt(title),year,'advent' in request.form,encrypt(token),hashlib.sha256(token.encode()).hexdigest()))
+            kind = request.form.get('kind', 'doors')
+            if kind not in ('doors', 'scratch'):
+                abort(400, 'Vælg en gyldig kalendertype.')
+            db().execute('INSERT INTO calendars(id,owner,title,year,advent,token,digest,kind) VALUES(?,?,?,?,?,?,?,?)',
+                         (cid,session['owner'],encrypt(title),year,'advent' in request.form,encrypt(token),hashlib.sha256(token.encode()).hexdigest(),kind))
         return redirect(url_for('edit', cid=cid))
     if session.get('role') == 'admin' and request.args.get('alle') == '1':
         rows = db().execute('SELECT * FROM calendars ORDER BY rowid DESC').fetchall()

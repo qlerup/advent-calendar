@@ -11,6 +11,32 @@ from app import app, db, decrypt, today
 
 
 class CalendarTest(unittest.TestCase):
+    def test_scratch_calendar(self):
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess.update(owner='scratch-owner',csrf='token')
+        edit = client.post('/', data=dict(csrf='token',title='Skrabejul',year='2026',kind='scratch')).location
+        cid = edit.rsplit('/',1)[1]
+        client.post(edit+'/1',data=dict(csrf='token',body='Skjult hilsen',files=(BytesIO(b'hemmeligt'),'hemmelig.txt')))
+        with app.app_context():
+            path = '/s/'+decrypt(db().execute('SELECT token FROM calendars WHERE id=?',(cid,)).fetchone()[0])
+            fid = db().execute('SELECT id FROM files WHERE calendar=?',(cid,)).fetchone()[0]
+            with db():
+                db().execute("INSERT INTO guests(id,calendar,initial,expires) VALUES(?,?,0,'9999-12-31')",('scratch-test',cid))
+        guest = app.test_client()
+        with guest.session_transaction() as sess:
+            sess['guest'] = 'scratch-test'
+        from datetime import date
+        for day in (date(2026,11,30), date(2026,12,1)):
+            with patch('app.today',return_value=day):
+                front = guest.get(path).data
+                self.assertIn(b'scratch-board',front)
+                self.assertNotIn(b'Skjult hilsen',front)
+                self.assertNotIn(b'hemmelig.txt',front)
+                status = 200 if day.month == 12 else 404
+                self.assertEqual(guest.get(path+'/1').status_code,status)
+                self.assertEqual(guest.get(f'{path}/1/file/{fid}').status_code,status)
+
     def test_calendar_and_invitation(self):
         client = app.test_client()
         receiver = app.test_client()
