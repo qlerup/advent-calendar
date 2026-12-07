@@ -230,10 +230,10 @@ def view(token):
     return calendar_front(shared(token), today(), token)
 
 
-def preview_date():
+def preview_date(cal):
     value = request.args.get('dato')
     if not value:
-        return today()
+        return max(dates(cal))
     try:
         return date.fromisoformat(value)
     except ValueError:
@@ -242,7 +242,8 @@ def preview_date():
 
 @app.get('/edit/<cid>/preview')
 def preview(cid):
-    return calendar_front(owned(cid), preview_date())
+    cal = owned(cid)
+    return calendar_front(cal, preview_date(cal))
 
 
 def calendar_front(cal, day, token=None):
@@ -287,7 +288,7 @@ def open_door(token,num):
 @app.get('/edit/<cid>/preview/<int:num>')
 def preview_door(cid,num):
     cal = owned(cid)
-    day = preview_date()
+    day = preview_date(cal)
     check_day(cal,num,day)
     return door_page(cal,num,False,None,day)
 
@@ -335,7 +336,8 @@ def guest_download(token):
 
 @app.get('/edit/<cid>/preview/download')
 def preview_download(cid):
-    return download_calendar(owned(cid), preview_date())
+    cal = owned(cid)
+    return download_calendar(cal, preview_date(cal))
 
 
 def download_calendar(cal, preview_day=None):

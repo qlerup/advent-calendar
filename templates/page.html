@@ -16,6 +16,7 @@
   <a href="{{ url_for('edit',cid=cal.id) }}">← Tilbage til redigering</a>
   <label>Modtagervisning · Testdato<input type="date" name="dato" value="{{ today }}" required></label>
   <button>Vis på dato</button>
+  <a href="{{ url_for('preview',cid=cal.id) }}">Test alle låger</a>
 </form>
 {% endif %}
 {% if editing %}<a class="calendar-download" href="{{ url_for('preview',cid=cal.id) }}">Se kalender</a><form class="cover-form" method="post" action="{{ url_for('invite',cid=cal.id) }}"><h2>Del kalenderen</h2>{{ csrf() }}<label>Modtagerens adgang udløber efter<input type="date" name="expires" value="{{ expiry }}" required></label><button>Opret midlertidigt modtagerlogin</button></form>{% for guest in guests %}<form method="post" action="{{ url_for('revoke',cid=cal.id,gid=guest.id) }}">{{ csrf() }}<p>{{ guest.username }} · til {{ guest.expires }} <button>Tilbagekald adgang</button></p></form>{% endfor %}<p>Vælg en låge for at redigere den.</p>{% endif %}

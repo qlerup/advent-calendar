@@ -43,6 +43,11 @@ class CalendarTest(unittest.TestCase):
         preview = edit+'/preview'
         self.assertIn(preview.encode(),get(client,edit).data)
         self.assertEqual(get(receiver,preview).status_code,404)
+        with patch('app.today',return_value=__import__('datetime').date(2020,12,1)):
+            all_doors = get(client,preview).get_data(as_text=True)
+            for n in range(1,29):
+                self.assertIn(f'href="{preview}/{n}?dato=2020-12-24"',all_doors)
+            self.assertEqual(get(client,preview+'/28').status_code,200)
         front = get(client,preview+'?dato=2020-12-01').get_data(as_text=True)
         self.assertIn(preview+'/1?dato=2020-12-01',front)
         self.assertNotIn(preview+'/2?dato=',front)
