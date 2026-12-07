@@ -32,8 +32,9 @@
 </form>
 <script defer src="{{ url_for('static',filename='door.js') }}"></script>
 {% else %}
-<div class="body">{{ door.body|read if door }}</div>
+<div class="door-content"><div class="body">{{ door.body|read if door }}</div>
 {% if door and door.link|read %}<p><a rel="noreferrer" href="{{ door.link|read }}">{{ door.link|read }}</a></p>{% endif %}
 {{ gallery() }}
 {% if not files and (not door or not (door.body|read or door.link|read)) %}<p>Denne låge er tom.</p>{% endif %}
+</div>
 {% endif %}

@@ -46,7 +46,14 @@
 .screen-door .screen-toggle {float:right}
 .screen-door h1 {clear:both}
 .screen-door .body {max-width:72ch}
-.door-reveal {position:fixed;inset:0;z-index:10;overflow:hidden;background:#f8f3e7;transform-origin:top left;pointer-events:none;overflow-wrap:anywhere}
+#door-dialog {width:min(42rem,calc(100% - 2rem));max-height:84dvh;padding:0;border:1px solid #c9c1b2;border-radius:1rem;background:#fffaf0;color:#213e34;box-shadow:0 1rem 5rem #18231e55;transform-origin:top left;overflow:hidden}
+#door-dialog[open] {display:flex;flex-direction:column}
+#door-dialog::backdrop {background:#14231cc4}
+.dialog-heading {display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem clamp(1rem,3vw,2rem);border-bottom:1px solid #dfd7c8}
+.dialog-heading h2 {margin:0}
+.dialog-content {overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:1rem clamp(1rem,3vw,2rem) 1.5rem}
+.dialog-content .attachment img,.dialog-content .attachment video {max-height:48dvh}
+html:has(#door-dialog[open]) {overflow:hidden}
 .opening-face {position:fixed;z-index:11;display:flex;flex-direction:column;align-items:center;justify-content:center;isolation:isolate;overflow:hidden;pointer-events:none;background:#f6f2e9;transform-origin:left center;backface-visibility:hidden;box-shadow:2px 2px 8px #33271938}
 .opening-face b {font: bold clamp(1.05rem,3vw,2rem)/1.1 Georgia,serif}
 .opening-face small {font-size:.77rem}

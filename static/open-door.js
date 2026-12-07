@@ -1,67 +1,84 @@
 const board = document.querySelector('.paper-board');
+const dialog = document.querySelector('#door-dialog');
+const body = dialog.querySelector('.dialog-content');
 let opening = false;
+let opener;
+
+dialog.querySelector('button').addEventListener('click', () => dialog.close());
+dialog.addEventListener('click', event => {
+  if (event.target !== dialog) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+});
+dialog.addEventListener('close', () => {
+  body.replaceChildren();
+  opener?.focus({preventScroll:true});
+});
 
 board.addEventListener('click', async event => {
   const door = event.target.closest('a.flap');
   if (!door || event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
-      event.metaKey || event.shiftKey || event.altKey) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !door.animate) return;
+      event.metaKey || event.shiftKey || event.altKey || !dialog.showModal) return;
   event.preventDefault();
-  if (opening) return;
+  if (opening || dialog.open) return;
   opening = true;
-  const destination = door.href;
+  opener = door;
   try {
-    // Load only the chosen door, using the same authenticated route as its link.
-    const response = await fetch(destination);
-    if (!response.ok) throw new Error('Door unavailable');
+    const response = await fetch(door.href);
+    if (!response.ok) throw new Error();
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-    const content = page.querySelector('.screen-door');
-    if (!content) throw new Error('Door unavailable');
-    content.querySelectorAll('script').forEach(script => script.remove());
-    const bounds = door.getBoundingClientRect();
-    const panel = document.createElement('div');
-    panel.className = 'door-reveal';
-    panel.inert = true;
-    panel.append(content);
-    document.body.append(panel);
-    const viewport = panel.getBoundingClientRect();
-    const start = `translate(${bounds.x}px, ${bounds.y}px) scale(${bounds.width / viewport.width}, ${bounds.height / viewport.height})`;
-    panel.style.transform = start;
-
-    const face = document.createElement('div');
-    face.className = 'opening-face';
-    Object.assign(face.style, {
-      left: bounds.x + 'px', top: bounds.y + 'px', width: bounds.width + 'px',
-      height: bounds.height + 'px', borderRadius: getComputedStyle(door).borderRadius
-    });
-    face.inert = true;
-    const cover = board.querySelector('.cover-image');
-    if (cover) {
-      const photo = cover.cloneNode();
-      const imageBounds = cover.getBoundingClientRect();
-      Object.assign(photo.style, {
-        left: (imageBounds.x - bounds.x) + 'px', top: (imageBounds.y - bounds.y) + 'px',
-        width: imageBounds.width + 'px', height: imageBounds.height + 'px'
-      });
-      face.append(photo);
-      face.classList.add('illustrated');
+    const heading = page.querySelector('.screen-door h1');
+    const content = page.querySelector('.door-content');
+    if (!heading || !content) throw new Error();
+    dialog.querySelector('h2').textContent = heading.textContent;
+    body.replaceChildren(content);
+    const animate = door.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (animate) await swingOpen(door, door.getBoundingClientRect());
+    const from = door.getBoundingClientRect();
+    dialog.showModal();
+    body.scrollTop = 0;
+    if (animate) {
+      const to = dialog.getBoundingClientRect();
+      const transform = `translate(${from.left-to.left}px,${from.top-to.top}px) scale(${from.width/to.width},${from.height/to.height})`;
+      dialog.animate([{transform}, {transform:'none'}], {duration:420, easing:'cubic-bezier(.22,.75,.22,1)'});
     }
-    for (const label of door.children) face.append(label.cloneNode(true));
-    document.body.append(face);
-    await face.animate([
-      {transform:'perspective(900px) rotateY(0deg)'},
-      {transform:'perspective(900px) rotateY(-100deg)'}
-    ], {duration:520, easing:'ease-in-out', fill:'forwards'}).finished;
-    face.remove();
-    await panel.animate([{transform:start}, {transform:'none'}],
-      {duration:480, easing:'cubic-bezier(.25,.8,.25,1)', fill:'forwards'}).finished;
   } catch {
-    // Let normal navigation handle expired sessions and interrupted animations.
+    dialog.querySelector('h2').textContent = door.getAttribute('aria-label');
+    body.textContent = 'Lågen kunne ikke hentes. Luk vinduet, og prøv igen.';
+    if (!dialog.open) dialog.showModal();
+  } finally {
+    opening = false;
   }
-  location.assign(destination);
 });
 
-window.addEventListener('pageshow', () => {
-  opening = false;
-  document.querySelectorAll('.door-reveal,.opening-face').forEach(element => element.remove());
-});
+async function swingOpen(door, bounds) {
+  const face = document.createElement('div');
+  face.className = 'opening-face';
+  Object.assign(face.style, {
+    left: bounds.x + 'px', top: bounds.y + 'px', width: bounds.width + 'px',
+    height: bounds.height + 'px', borderRadius: getComputedStyle(door).borderRadius
+  });
+  face.inert = true;
+  const cover = board.querySelector('.cover-image');
+  if (cover) {
+    const photo = cover.cloneNode();
+    const imageBounds = cover.getBoundingClientRect();
+    Object.assign(photo.style, {
+    left: (imageBounds.x - bounds.x) + 'px', top: (imageBounds.y - bounds.y) + 'px',
+    width: imageBounds.width + 'px', height: imageBounds.height + 'px'
+    });
+    face.append(photo);
+    face.classList.add('illustrated');
+  }
+  for (const label of door.children) face.append(label.cloneNode(true));
+  document.body.append(face);
+  try {
+    await face.animate([
+    {transform:'perspective(900px) rotateY(0deg)'},
+    {transform:'perspective(900px) rotateY(-100deg)'}
+  ], {duration:520, easing:'ease-in-out', fill:'forwards'}).finished;
+  } finally {
+    face.remove();
+  }
+}

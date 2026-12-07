@@ -32,4 +32,10 @@
   </aside>
   {% endif %}
 </section>
-{% if not editing %}<script defer src="{{ url_for('static',filename='open-door.js') }}"></script>{% endif %}
+{% if not editing %}
+<dialog id="door-dialog" aria-labelledby="dialog-door-title">
+  <div class="dialog-heading"><h2 id="dialog-door-title"></h2><button type="button" autofocus>Luk</button></div>
+  <div class="dialog-content"></div>
+</dialog>
+<script defer src="{{ url_for('static',filename='open-door.js') }}"></script>
+{% endif %}
