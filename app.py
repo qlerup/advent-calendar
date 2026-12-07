@@ -53,6 +53,8 @@ with app.app_context():
     db().executescript('''CREATE TABLE IF NOT EXISTS calendars (id TEXT PRIMARY KEY, owner TEXT, title BLOB, year INTEGER, advent INTEGER, token BLOB, digest TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, calendar TEXT, username TEXT, password TEXT, initial INTEGER, expires TEXT, attempts INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS covers (calendar TEXT PRIMARY KEY, image BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS opened_fields (calendar TEXT, viewer TEXT, number INTEGER,
+        PRIMARY KEY(calendar,viewer,number));
     CREATE TABLE IF NOT EXISTS doors (calendar TEXT, number INTEGER, body BLOB, link BLOB, PRIMARY KEY(calendar,number));
     CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
     with db():
@@ -257,8 +259,11 @@ def preview(cid):
 def calendar_front(cal, day, token=None):
     order = list(range(1, 25))
     random.Random(cal['id']).shuffle(order)
+    viewer = 'guest/' + session['guest'] if token else 'preview/' + session['owner']
+    opened = {row['number'] for row in db().execute(
+        'SELECT number FROM opened_fields WHERE calendar=? AND viewer=?', (cal['id'],viewer))}
     return render_template('page.html',cal=cal,days=dates(cal),today=day,token=token,preview=token is None,
-                           order=order, has_cover=has_cover(cal['id']))
+                           order=order, opened=opened, has_cover=has_cover(cal['id']))
 
 
 def check_day(cal,num,as_of=None):
@@ -305,6 +310,10 @@ def door_page(cal,num,editing,token,preview_day=None):
     args = (cal['id'],num)
     door = db().execute('SELECT * FROM doors WHERE calendar=? AND number=?',args).fetchone()
     files = db().execute('SELECT id,name FROM files WHERE calendar=? AND number=?',args).fetchall()
+    if not editing and request.method == 'GET' and 'prefetch' not in request.headers.get('Sec-Purpose',''):
+        viewer = 'guest/' + session['guest'] if token else 'preview/' + session['owner']
+        with db():
+            db().execute('INSERT OR IGNORE INTO opened_fields VALUES(?,?,?)',(cal['id'],viewer,num))
     return render_template('page.html',cal=cal,num=num,door=door,files=files,editing=editing,token=token,
                            preview=preview_day is not None,today=preview_day)
 
@@ -401,6 +410,7 @@ def revoke(cid,gid):
     owned(cid)
     with db():
         db().execute('DELETE FROM guests WHERE id=? AND calendar=?',(gid,cid))
+        db().execute('DELETE FROM opened_fields WHERE calendar=? AND viewer=?',(cid,'guest/'+gid))
     return redirect(url_for('edit',cid=cid))
 
 

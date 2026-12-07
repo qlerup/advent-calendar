@@ -6,6 +6,12 @@
 .scratch-board a.flap {touch-action:none;user-select:none;cursor:crosshair;-webkit-touch-callout:none}
 .scratch-board .flap b,.scratch-board .flap small {position:relative;pointer-events:none}
 .scratch-board.paper-board .flap.available::after {display:none}
+.flap .reveal-status {display:none}
+.paper-board .flap.revealed .reveal-status {display:block}
+.paper-board .flap.revealed {background:#e8dfce;box-shadow:inset 1px 2px 6px #43372738;touch-action:auto;cursor:pointer}
+.paper-board .flap.revealed::after {display:none}
+.paper-board.illustrated .flap.revealed {background:#fffaf022}
+.opening-face .reveal-status {display:none}
 .calendar-board {display:grid;position:relative;isolation:isolate;gap:.65rem;margin:1.5rem 0;grid-template-columns:minmax(0,1fr)}
 .calendar-board.with-advent {grid-template-columns:minmax(0,1fr) clamp(4.5rem,16%,9rem)}
 .ordinary-doors,.advent-doors {display:grid;min-width:0;gap:.5rem}

@@ -36,6 +36,14 @@ class CalendarTest(unittest.TestCase):
                 status = 200 if day.month == 12 else 404
                 self.assertEqual(guest.get(path+'/1').status_code,status)
                 self.assertEqual(guest.get(f'{path}/1/file/{fid}').status_code,status)
+                self.assertEqual(b'available revealed' in guest.get(path).data,status == 200)
+        with app.app_context(), db():
+            db().execute("INSERT INTO guests(id,calendar,initial,expires) VALUES(?,?,0,'9999-12-31')",('scratch-other',cid))
+        with guest.session_transaction() as sess:
+            sess['guest'] = 'scratch-other'
+        with patch('app.today',return_value=date(2026,12,1)):
+            self.assertNotIn(b'available revealed',guest.get(path).data)
+            self.assertNotIn(b'available revealed',client.get(edit+'/preview').data)
 
     def test_calendar_and_invitation(self):
         client = app.test_client()

@@ -6,7 +6,7 @@ let opener;
 const scratch = board.classList.contains('scratch-board');
 
 if (scratch && dialog.showModal) {
-  for (const field of board.querySelectorAll('a.flap')) enableScratching(field);
+  for (const field of board.querySelectorAll('a.flap:not(.revealed)')) enableScratching(field);
 }
 
 dialog.querySelector('button').addEventListener('click', () => dialog.close());
@@ -28,7 +28,7 @@ board.addEventListener('click', async event => {
   if (!door || event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
       event.metaKey || event.shiftKey || event.altKey || !dialog.showModal) return;
   event.preventDefault();
-  if (scratch && event.detail !== 0) return;
+  if (scratch && !door.classList.contains('revealed') && event.detail !== 0) return;
   openDoor(door);
 });
 
@@ -46,7 +46,9 @@ async function openDoor(door) {
     dialog.querySelector('h2').textContent = heading.textContent;
     body.replaceChildren(content);
     const animate = door.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (animate && !scratch) await swingOpen(door, door.getBoundingClientRect());
+    if (animate && !scratch && !door.classList.contains('revealed')) await swingOpen(door, door.getBoundingClientRect());
+    door.classList.add('revealed');
+    door.querySelector('canvas')?.remove();
     const from = door.getBoundingClientRect();
     dialog.showModal();
     body.scrollTop = 0;
@@ -106,13 +108,11 @@ function enableScratching(field) {
     for (let i=3; i<pixels.length; i+=4) if (pixels[i]<128) cleared++;
     if (cleared >= foil.width * foil.height * .80) {
       pointer = null;
-      ctx.clearRect(0,0,foil.width,foil.height);
-      dialog.addEventListener('close', reset, {once:true});
       openDoor(field);
     }
   }
   field.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || !event.isPrimary || opening || dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!foil.isConnected || event.button !== 0 || !event.isPrimary || opening || dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     field.focus({preventScroll:true});
     field.setPointerCapture(event.pointerId);
