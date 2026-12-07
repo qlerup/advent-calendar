@@ -1,0 +1,44 @@
+{
+  "id": "fjordjul",
+  "name": "FjordJul",
+  "tagline": "Din egen julekalender",
+  "description": "Lav og del en julekalender med personlige overraskelser bag hver låge.",
+  "icon": "gift",
+  "accent": "#204d3c",
+  "container_name": "fjordjul",
+  "default_port": 3048,
+  "health_path": "/api/health",
+  "traefik_prefix": "/fjordjul",
+  "compose_dir_env": "FJORDJUL_DIR",
+  "source_url": "https://github.com/qlerup/fjordjul",
+  "sort_order": 25,
+  "setup_steps": [
+    {
+      "id": "basic",
+      "title": "Installation",
+      "fields": [
+        {
+          "key": "APP_PORT",
+          "label": "Web-port",
+          "type": "number",
+          "default": "3048",
+          "hint": "Lokal port til HTTPS-proxy"
+        },
+        {
+          "key": "HUB_HTTPS_URL",
+          "label": "FjordHubs HTTPS-adresse",
+          "type": "text",
+          "default": "",
+          "hint": "Eksempel: https://hub.example.dk"
+        },
+        {
+          "key": "SECRET_KEY",
+          "label": "Krypteringsnøgle",
+          "type": "auto_secret",
+          "default": "",
+          "hint": "Gem en sikker kopi sammen med din backup."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# FjordJul
+Installer fra FjordHub og tildel brugeren FjordJul under brugeradministration. Åbn appen fra hubben for at logge ind. Rollen bruger administrerer egne kalendere. Rollen admin har også adgang til alle kalendere. Opret et særskilt modtagerlogin med udløbsdato under kalenderen. Send brugernavn og link til modtageren, og del startkoden via en separat kanal. Ved første login skal modtageren vælge en ny adgangskode. Adgangen gælder kun den delte kalender og kan tilbagekaldes straks. Modtagerkonti ligger i FjordJul. Låger åbner ved midnat i Europe/Copenhagen.
+ 
+## Installation
+Brug en dedikeret HTTPS-adresse til appen. Sæt den som appens eksterne adresse i FjordHub. Lad en TLS-proxy på samme vært videresende til 127.0.0.1:3048. Undlad adgangslogs med URL'er på proxyen, fordi både SSO- og delingslinks er hemmelige. Sæt HUB_HTTPS_URL til FjordHubs HTTPS-adresse. FjordHub leverer FJORDHUB_API_KEY. SECRET_KEY skal være mindst 32 tegn med høj entropi, fx fra openssl rand -hex 32. Start med docker compose up -d --build.
+ 
+## Kryptering og backup
+SQLCipher krypterer hele databasen, inklusive indeks og metadata. Tekst, tokens, filnavne og filindhold krypteres desuden med Fernet. Serveren dekrypterer indhold ved visning. Adgang med administratorrettigheder eller adgang til serverens nøgle giver mulighed for dekryptering. Beskyt miljøfilen og opbevar en separat, beskyttet nøglebackup. Stop appen før en filbaseret backup af datavolumen. Gendan både volumen og den oprindelige SECRET_KEY. Udskiftning af nøglen kræver migrering. Uploads bruger tmpfs til midlertidige filer. Brug krypteret swap eller slå swap fra på værten.
+
+Proxyen skal overskrive X-Forwarded-Proto med https og kun videresende HTTPS-trafik. Porten er som standard kun bundet på loopback. Vælg den eksterne HTTPS-adresse ved åbning fra FjordHub.

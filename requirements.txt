@@ -1,0 +1,5 @@
+Flask>=3.1,<4
+gunicorn>=23,<27
+cryptography>=44
+requests>=2.32,<3
+sqlcipher3-binary>=0.5.4,<1

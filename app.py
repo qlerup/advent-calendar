@@ -1,0 +1,281 @@
+import hashlib
+import hmac
+import os
+import secrets
+import time
+from werkzeug.security import generate_password_hash, check_password_hash
+import base64
+from sqlcipher3 import dbapi2 as sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+import requests
+from cryptography.fernet import Fernet
+from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
+from werkzeug.datastructures import Headers
+from werkzeug.utils import secure_filename
+
+app = Flask(__name__)
+key = os.environ['SECRET_KEY']
+if len(key) < 32:
+    raise RuntimeError("SECRET_KEY skal være mindst 32 tegn")
+database_key = hmac.digest(key.encode(), b"database", "sha256").hex()
+cipher = Fernet(base64.urlsafe_b64encode(hmac.digest(key.encode(), b'calendar-content', 'sha256')))
+app.config.update(SECRET_KEY=key, MAX_CONTENT_LENGTH=64*1024*1024, SESSION_COOKIE_NAME='fjordjul', SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
+root = Path(os.environ.get('DATA_DIR', '/data'))
+root.mkdir(parents=True, exist_ok=True)
+
+
+def db():
+    if 'db' not in g:
+        g.db = sqlite3.connect(root / 'calendar.sqlite', timeout=20)
+        g.db.execute(f"""PRAGMA key = "x'{database_key}'" """)
+        g.db.execute('PRAGMA temp_store=MEMORY')
+        g.db.row_factory = sqlite3.Row
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(error):
+    if 'db' in g:
+        g.db.close()
+
+
+with app.app_context():
+    db().executescript('''CREATE TABLE IF NOT EXISTS calendars (id TEXT PRIMARY KEY, owner TEXT, title BLOB, year INTEGER, advent INTEGER, token BLOB, digest TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, calendar TEXT, username TEXT, password TEXT, initial INTEGER, expires TEXT, attempts INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS doors (calendar TEXT, number INTEGER, body BLOB, link BLOB, PRIMARY KEY(calendar,number));
+    CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
+
+
+def encrypt(value):
+    return cipher.encrypt(value.encode())
+
+
+@app.template_filter('read')
+def decrypt(value):
+    return cipher.decrypt(value).decode() if value else ''
+
+
+def today():
+    return datetime.now(ZoneInfo('Europe/Copenhagen')).date()
+
+
+def dates(cal):
+    days = [date(cal['year'], 12, day) for day in range(1, 25)]
+    fourth = days[-1] - timedelta(days=(days[-1].weekday()+1) % 7)
+    if cal['advent']:
+        days.extend(fourth - timedelta(weeks=n) for n in (3, 2, 1, 0))
+    return days
+
+
+@app.before_request
+def csrf():
+    if request.endpoint != 'health' and not request.is_secure and request.headers.get('X-Forwarded-Proto') != 'https':
+        abort(403, 'Brug appens HTTPS-adresse.')
+    if request.method == 'POST' and (not session.get('csrf') or not hmac.compare_digest(session['csrf'], request.form.get('csrf',''))):
+        abort(403)
+
+
+@app.after_request
+def headers(response):
+    response.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    return response
+
+
+@app.get('/api/health')
+def health():
+    return {'ok': True}
+
+
+@app.get('/hub-login')
+def login():
+    if urlsplit(os.environ.get('FJORDHUB_URL','')).scheme != 'https':
+        abort(503, 'Angiv FjordHubs HTTPS-adresse under installationen.')
+    try:
+        result = requests.get(os.environ['FJORDHUB_URL'].rstrip('/')+'/api/hub/sso-verify', params={'app_id':'fjordjul','token':request.args.get('token','')}, headers={'X-Hub-Key':os.environ['FJORDHUB_API_KEY']}, timeout=6, allow_redirects=False)
+        result.raise_for_status()
+        user = result.json()
+    except (ValueError, requests.RequestException):
+        abort(403, 'Åbn FjordJul fra FjordHub igen.')
+    if user.get('ok') is not True or user.get('role') not in ('user','admin') or not user.get('id'):
+        abort(403)
+    session.clear()
+    session.update(owner=hmac.digest(key.encode(), f"owner/{user['id']}".encode(), 'sha256').hex(), role=user['role'], csrf=secrets.token_urlsafe(32))
+    session.permanent = True
+    return redirect(url_for('home'))
+
+
+@app.route('/', methods=['GET','POST'])
+def home():
+    if not session.get('owner'):
+        return render_template('page.html', login=True)
+    if request.method == 'POST':
+        title = request.form.get('title','').strip()
+        year = request.form.get('year',type=int)
+        if not title or len(title)>160 or not year or not 2000 <= year <= 9999:
+            abort(400)
+        token, cid = secrets.token_urlsafe(32), secrets.token_hex(16)
+        with db():
+            db().execute('INSERT INTO calendars VALUES(?,?,?,?,?,?,?)',(cid,session['owner'],encrypt(title),year,'advent' in request.form,encrypt(token),hashlib.sha256(token.encode()).hexdigest()))
+        return redirect(url_for('edit', cid=cid))
+    if session.get('role') == 'admin' and request.args.get('alle') == '1':
+        rows = db().execute('SELECT * FROM calendars ORDER BY rowid DESC').fetchall()
+        return render_template('page.html', rows=rows, year=today().year, all_calendars=True)
+    rows = db().execute('SELECT * FROM calendars WHERE owner=? ORDER BY rowid DESC',(session['owner'],)).fetchall()
+    return render_template('page.html',rows=rows, year=today().year)
+
+
+def owned(cid):
+    if session.get('role') == 'admin':
+        return db().execute('SELECT * FROM calendars WHERE id=?',(cid,)).fetchone() or abort(404)
+    return db().execute('SELECT * FROM calendars WHERE id=? AND owner=?',(cid,session.get('owner'))).fetchone() or abort(404)
+
+
+def shared(token):
+    cal = db().execute('SELECT * FROM calendars WHERE digest=?',(hashlib.sha256(token.encode()).hexdigest(),)).fetchone() or abort(404)
+
+    guest = db().execute('SELECT id FROM guests WHERE id=? AND calendar=? AND expires>=? AND initial=0', (session.get('guest'),cal['id'],today().isoformat())).fetchone()
+    if not guest:
+        abort(403)
+    return cal
+
+
+@app.get('/edit/<cid>')
+def edit(cid):
+    cal = owned(cid)
+    return render_template('page.html',cal=cal, days=dates(cal), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+
+
+@app.get('/s/<token>')
+def view(token):
+    cal = shared(token)
+    return render_template('page.html',cal=cal,days=dates(cal),today=today(),token=token)
+
+
+def check_day(cal,num,public=False):
+    days = dates(cal)
+    if not 1 <= num <= len(days) or (public and today() < days[num-1]):
+        abort(404)
+
+
+@app.route('/edit/<cid>/<int:num>',methods=['GET','POST'])
+def edit_door(cid,num):
+    cal = owned(cid)
+    check_day(cal,num)
+    if request.method == 'POST':
+        link = request.form.get('link','').strip()
+        if link and (urlsplit(link).scheme not in ('https','http') or not urlsplit(link).netloc):
+            abort(400,'Angiv et fuldt http- eller https-link.')
+        with db():
+            db().execute('INSERT OR REPLACE INTO doors VALUES(?,?,?,?)',(cid,num,encrypt(request.form.get('body','')),encrypt(link)))
+            for f in request.files.getlist('files'):
+                if f.filename:
+                    db().execute('INSERT INTO files(calendar,number,name,data) VALUES(?,?,?,?)',(cid,num,encrypt(f.filename),cipher.encrypt(f.read())))
+            for fid in request.form.getlist('remove'):
+                db().execute('DELETE FROM files WHERE id=? AND calendar=? AND number=?',(fid,cid,num))
+        return redirect(url_for('edit',cid=cid))
+    return door_page(cal,num,True,None)
+
+
+@app.get('/s/<token>/<int:num>')
+def open_door(token,num):
+    cal = shared(token)
+    check_day(cal,num,True)
+    return door_page(cal,num,False,token)
+
+
+def door_page(cal,num,editing,token):
+    args = (cal['id'],num)
+    door = db().execute('SELECT * FROM doors WHERE calendar=? AND number=?',args).fetchone()
+    files = db().execute('SELECT id,name FROM files WHERE calendar=? AND number=?',args).fetchall()
+    return render_template('page.html',cal=cal,num=num,door=door,files=files,editing=editing,token=token)
+
+
+@app.get('/s/<token>/<int:num>/file/<int:fid>')
+def file(token,num,fid):
+    cal = shared(token)
+    check_day(cal,num,True)
+    row = db().execute('SELECT name,data FROM files WHERE calendar=? AND number=? AND id=?',(cal['id'],num,fid)).fetchone() or abort(404)
+    name = decrypt(row['name'])
+    mime = media(name)
+    headers = Headers()
+    headers.set('Content-Disposition','inline' if mime else 'attachment', filename=secure_filename(name) or 'fil')
+    return Response(cipher.decrypt(row['data']),mimetype=mime or 'application/octet-stream',headers=headers)
+
+
+@app.template_filter('media')
+def media(name):
+    return {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm'}.get(Path(name).suffix.lower(),'')
+
+
+@app.post('/edit/<cid>/invite')
+def invite(cid):
+    cal = owned(cid)
+    try:
+        expires = date.fromisoformat(request.form.get('expires',''))
+    except ValueError:
+        abort(400)
+    if expires < today():
+        abort(400,'Vælg en udløbsdato fra i dag.')
+    username = 'jul-' + secrets.token_hex(5)
+    password = secrets.token_urlsafe(15)
+    with db():
+        db().execute('INSERT INTO guests(id,calendar,username,password,initial,expires) VALUES(?,?,?,?,1,?)',
+                     (secrets.token_hex(16),cid,username,generate_password_hash(password),expires.isoformat()))
+    return render_template('page.html',credentials=True,cal=cal,username=username,password=password,share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https'))
+
+
+@app.post('/edit/<cid>/invite/<gid>/revoke')
+def revoke(cid,gid):
+    owned(cid)
+    with db():
+        db().execute('DELETE FROM guests WHERE id=? AND calendar=?',(gid,cid))
+    return redirect(url_for('edit',cid=cid))
+
+
+@app.route('/s/<token>/login',methods=['GET','POST'])
+def guest_login(token):
+    cal = db().execute('SELECT id FROM calendars WHERE digest=?',(hashlib.sha256(token.encode()).hexdigest(),)).fetchone() or abort(404)
+    session.setdefault('csrf',secrets.token_urlsafe(32))
+    error = ''
+    if request.method == 'POST':
+        with db():
+            db().execute('BEGIN IMMEDIATE')
+            guest = db().execute('SELECT * FROM guests WHERE calendar=? AND username=? AND expires>=?',(cal['id'],request.form.get('username','').strip(),today().isoformat())).fetchone()
+            password = request.form.get('password','')
+            if guest and guest['locked_until'] <= time.time() and len(password)<=128 and check_password_hash(guest['password'],password):
+                db().execute('UPDATE guests SET attempts=0,locked_until=0 WHERE id=?',(guest['id'],))
+                session.clear()
+                session.update(csrf=secrets.token_urlsafe(32))
+                session.permanent = True
+                if guest['initial']:
+                    session['pending'] = guest['id']
+                    return redirect(url_for('first_password',token=token))
+                session['guest'] = guest['id']
+                return redirect(url_for('view',token=token))
+            if guest and guest['locked_until'] <= time.time():
+                attempts = guest['attempts']+1
+                db().execute('UPDATE guests SET attempts=?,locked_until=? WHERE id=?',(attempts%5,int(time.time())+600 if attempts>=5 else 0,guest['id']))
+            error = 'Login mislykkedes. Kontrollér oplysningerne, eller prøv igen senere.'
+    return render_template('page.html',guest_login=True,error=error)
+
+
+@app.route('/s/<token>/ny-adgangskode',methods=['GET','POST'])
+def first_password(token):
+    guest = db().execute('SELECT g.* FROM guests g JOIN calendars c ON c.id=g.calendar WHERE c.digest=? AND g.id=? AND g.initial=1 AND g.expires>=?',(hashlib.sha256(token.encode()).hexdigest(),session.get('pending'),today().isoformat())).fetchone() or abort(403)
+    error = ''
+    if request.method == 'POST':
+        password = request.form.get('password','')
+        if not 12 <= len(password) <= 128 or password != request.form.get('confirm') or check_password_hash(guest['password'],password):
+            error = 'Vælg en ny adgangskode på 12–128 tegn, og gentag den i begge felter.'
+        else:
+            with db():
+                changed = db().execute('UPDATE guests SET password=?,initial=0 WHERE id=? AND initial=1',(generate_password_hash(password),guest['id'])).rowcount
+                if not changed:
+                    abort(403)
+            session['guest'] = session.pop('pending')
+            return redirect(url_for('view',token=token))
+    return render_template('page.html',first_password=True,error=error)
