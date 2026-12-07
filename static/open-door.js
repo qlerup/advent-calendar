@@ -91,7 +91,7 @@ function enableScratching(field) {
     const rect = foil.getBoundingClientRect();
     const x = (event.clientX - rect.left) * foil.width / rect.width;
     const y = (event.clientY - rect.top) * foil.height / rect.height;
-    const radius = Math.max(5, Math.min(foil.width, foil.height) * .17);
+    const radius = Math.max(2.5, Math.min(foil.width, foil.height) * .085);
     ctx.lineWidth = radius * 2;
     ctx.beginPath();
     ctx.moveTo(last.x, last.y);
@@ -104,7 +104,7 @@ function enableScratching(field) {
     const pixels = ctx.getImageData(0,0,foil.width,foil.height).data;
     let cleared = 0;
     for (let i=3; i<pixels.length; i+=4) if (pixels[i]<128) cleared++;
-    if (cleared >= foil.width * foil.height * .45) {
+    if (cleared >= foil.width * foil.height * .80) {
       pointer = null;
       ctx.clearRect(0,0,foil.width,foil.height);
       dialog.addEventListener('close', reset, {once:true});
