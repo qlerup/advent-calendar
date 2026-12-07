@@ -59,6 +59,8 @@ with app.app_context():
     CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
     with db():
         db().execute('BEGIN IMMEDIATE')
+        if 'foil' not in {row['name'] for row in db().execute('PRAGMA table_info(opened_fields)')}:
+            db().execute('ALTER TABLE opened_fields ADD COLUMN foil BLOB')
         if 'kind' not in {row['name'] for row in db().execute('PRAGMA table_info(calendars)')}:
             db().execute("ALTER TABLE calendars ADD COLUMN kind TEXT NOT NULL DEFAULT 'doors'")
 
@@ -260,8 +262,9 @@ def calendar_front(cal, day, token=None):
     order = list(range(1, 25))
     random.Random(cal['id']).shuffle(order)
     viewer = 'guest/' + session['guest'] if token else 'preview/' + session['owner']
-    opened = {row['number'] for row in db().execute(
-        'SELECT number FROM opened_fields WHERE calendar=? AND viewer=?', (cal['id'],viewer))}
+    opened = {row['number']: base64.b64encode(row['foil']).decode('ascii') if row['foil'] else ''
+              for row in db().execute('SELECT number,foil FROM opened_fields WHERE calendar=? AND viewer=?',
+                                      (cal['id'],viewer))}
     return render_template('page.html',cal=cal,days=dates(cal),today=day,token=token,preview=token is None,
                            order=order, opened=opened, has_cover=has_cover(cal['id']))
 
@@ -291,14 +294,14 @@ def edit_door(cid,num):
     return door_page(cal,num,True,None)
 
 
-@app.get('/s/<token>/<int:num>')
+@app.route('/s/<token>/<int:num>', methods=['GET','POST'])
 def open_door(token,num):
     cal = shared(token)
     check_day(cal,num,today())
     return door_page(cal,num,False,token)
 
 
-@app.get('/edit/<cid>/preview/<int:num>')
+@app.route('/edit/<cid>/preview/<int:num>', methods=['GET','POST'])
 def preview_door(cid,num):
     cal = owned(cid)
     day = preview_date(cal)
@@ -310,10 +313,23 @@ def door_page(cal,num,editing,token,preview_day=None):
     args = (cal['id'],num)
     door = db().execute('SELECT * FROM doors WHERE calendar=? AND number=?',args).fetchone()
     files = db().execute('SELECT id,name FROM files WHERE calendar=? AND number=?',args).fetchall()
-    if not editing and request.method == 'GET' and 'prefetch' not in request.headers.get('Sec-Purpose',''):
+    if not editing and request.method in ('GET','POST') and 'prefetch' not in request.headers.get('Sec-Purpose',''):
         viewer = 'guest/' + session['guest'] if token else 'preview/' + session['owner']
+        foil = None
+        if request.method == 'POST':
+            encoded = request.form.get('foil','')
+            if cal['kind'] != 'scratch' or len(encoded) > 13336:
+                abort(400)
+            try:
+                foil = base64.b64decode(encoded, validate=True)
+            except ValueError:
+                abort(400)
+            if len(foil) < 2 or not all(24 <= size <= 100 for size in foil[:2]) or len(foil) != 2 + foil[0]*foil[1]:
+                abort(400)
         with db():
-            db().execute('INSERT OR IGNORE INTO opened_fields VALUES(?,?,?)',(cal['id'],viewer,num))
+            db().execute('''INSERT INTO opened_fields(calendar,viewer,number,foil) VALUES(?,?,?,?)
+                            ON CONFLICT(calendar,viewer,number) DO UPDATE SET foil=excluded.foil
+                            WHERE opened_fields.foil IS NULL AND excluded.foil IS NOT NULL''',(cal['id'],viewer,num,foil))
     return render_template('page.html',cal=cal,num=num,door=door,files=files,editing=editing,token=token,
                            preview=preview_day is not None,today=preview_day)
 

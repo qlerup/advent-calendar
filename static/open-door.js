@@ -6,7 +6,7 @@ let opener;
 const scratch = board.classList.contains('scratch-board');
 
 if (scratch && dialog.showModal) {
-  for (const field of board.querySelectorAll('a.flap:not(.revealed)')) enableScratching(field);
+  for (const field of board.querySelectorAll('a.flap:not(.revealed), a.flap[data-foil]')) enableScratching(field);
 }
 
 dialog.querySelector('button').addEventListener('click', () => dialog.close());
@@ -32,12 +32,14 @@ board.addEventListener('click', async event => {
   openDoor(door);
 });
 
-async function openDoor(door) {
+async function openDoor(door, foilSnapshot) {
   if (opening || dialog.open) return;
   opening = true;
   opener = door;
   try {
-    const response = await fetch(door.href);
+    const response = await fetch(door.href, foilSnapshot ? {
+      method:'POST', body:new URLSearchParams({csrf:dialog.dataset.csrf, foil:foilSnapshot})
+    } : {});
     if (!response.ok) throw new Error();
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     const heading = page.querySelector('.screen-door h1');
@@ -48,7 +50,8 @@ async function openDoor(door) {
     const animate = door.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (animate && !scratch && !door.classList.contains('revealed')) await swingOpen(door, door.getBoundingClientRect());
     door.classList.add('revealed');
-    door.querySelector('canvas')?.remove();
+    if (foilSnapshot) door.dataset.foil = foilSnapshot;
+    if (!door.dataset.foil) door.querySelector('canvas')?.remove();
     const from = door.getBoundingClientRect();
     dialog.showModal();
     body.scrollTop = 0;
@@ -79,16 +82,27 @@ function enableScratching(field) {
     const rect = field.getBoundingClientRect();
     foil.width = Math.max(24, Math.round(100 * rect.width / Math.max(rect.width, rect.height, 1)));
     foil.height = Math.max(24, Math.round(100 * rect.height / Math.max(rect.width, rect.height, 1)));
+    const saved = field.dataset.foil && atob(field.dataset.foil);
+    if (saved) {
+      foil.width = saved.charCodeAt(0);
+      foil.height = saved.charCodeAt(1);
+    }
     const silver = ctx.createLinearGradient(0, 0, foil.width, foil.height);
     silver.addColorStop(0, '#9ba6a2');
     silver.addColorStop(.45, '#e1e6e2');
     silver.addColorStop(1, '#98a4a0');
     ctx.fillStyle = silver;
     ctx.fillRect(0, 0, foil.width, foil.height);
+    if (saved) {
+      const image = ctx.getImageData(0,0,foil.width,foil.height);
+      for (let i=0; i<foil.width*foil.height; i++) image.data[4*i+3] = saved.charCodeAt(i+2);
+      ctx.putImageData(image,0,0);
+    }
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineCap = 'round';
   }
   reset();
+  if (field.classList.contains('revealed')) return;
   function rub(event) {
     const rect = foil.getBoundingClientRect();
     const x = (event.clientX - rect.left) * foil.width / rect.width;
@@ -108,11 +122,14 @@ function enableScratching(field) {
     for (let i=3; i<pixels.length; i+=4) if (pixels[i]<128) cleared++;
     if (cleared >= foil.width * foil.height * .80) {
       pointer = null;
-      openDoor(field);
+      const snapshot = new Uint8Array(2 + foil.width*foil.height);
+      snapshot.set([foil.width,foil.height]);
+      for (let i=2; i<snapshot.length; i++) snapshot[i] = pixels[4*(i-2)+3];
+      openDoor(field, btoa(String.fromCharCode(...snapshot)));
     }
   }
   field.addEventListener('pointerdown', event => {
-    if (!foil.isConnected || event.button !== 0 || !event.isPrimary || opening || dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (field.classList.contains('revealed') || event.button !== 0 || !event.isPrimary || opening || dialog.open || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     field.focus({preventScroll:true});
     field.setPointerCapture(event.pointerId);

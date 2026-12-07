@@ -4,6 +4,7 @@
   {% set tag = 'a' if active else 'div' %}
   <{{ tag }} class="flap {{ 'available' if active else 'locked' }}{% if not editing and active and n in opened %} revealed{% endif %}"
     {% if slot %}style="grid-area:{{ slot }}"{% endif %}
+    {% if not editing and active and opened.get(n) %}data-foil="{{ opened[n] }}"{% endif %}
     {% if active %}href="{{ url_for('edit_door',cid=cal.id,num=n) if editing else url_for('preview_door',cid=cal.id,num=n,dato=today) if preview else url_for('open_door',token=token,num=n) }}"{% endif %}
     aria-label="{{ label(n) }} · {{ 'Åbner ' if not active }}{{ day.strftime('%d/%m') }}">
     <b>{{ n if n <= 24 else label(n) }}</b>
@@ -34,7 +35,7 @@
   {% endif %}
 </section>
 {% if not editing %}
-<dialog id="door-dialog" aria-labelledby="dialog-door-title">
+<dialog id="door-dialog" aria-labelledby="dialog-door-title" data-csrf="{{ session.csrf }}">
   <div class="dialog-heading"><h2 id="dialog-door-title"></h2><button type="button" autofocus>Luk</button></div>
   <div class="dialog-content"></div>
 </dialog>

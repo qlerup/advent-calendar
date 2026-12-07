@@ -26,6 +26,9 @@ class CalendarTest(unittest.TestCase):
         guest = app.test_client()
         with guest.session_transaction() as sess:
             sess['guest'] = 'scratch-test'
+            sess['csrf'] = 'scratch-csrf'
+        import base64
+        snapshot = base64.b64encode(bytes([24,24]) + bytes(480) + bytes([255])*96).decode()
         from datetime import date
         for day in (date(2026,11,30), date(2026,12,1)):
             with patch('app.today',return_value=day):
@@ -34,7 +37,9 @@ class CalendarTest(unittest.TestCase):
                 self.assertNotIn(b'Skjult hilsen',front)
                 self.assertNotIn(b'hemmelig.txt',front)
                 status = 200 if day.month == 12 else 404
+                self.assertEqual(guest.post(path+'/1',data={'csrf':'scratch-csrf','foil':snapshot}).status_code,status)
                 self.assertEqual(guest.get(path+'/1').status_code,status)
+                self.assertEqual(snapshot.encode() in guest.get(path).data,status == 200)
                 self.assertEqual(guest.get(f'{path}/1/file/{fid}').status_code,status)
                 self.assertEqual(b'available revealed' in guest.get(path).data,status == 200)
         with app.app_context(), db():
