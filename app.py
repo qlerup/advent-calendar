@@ -23,7 +23,7 @@ if len(key) < 32:
     raise RuntimeError("SECRET_KEY skal være mindst 32 tegn")
 database_key = hmac.digest(key.encode(), b"database", "sha256").hex()
 cipher = Fernet(base64.urlsafe_b64encode(hmac.digest(key.encode(), b'calendar-content', 'sha256')))
-app.config.update(SECRET_KEY=key, MAX_CONTENT_LENGTH=64*1024*1024, SESSION_COOKIE_NAME='fjordjul', SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
+app.config.update(SECRET_KEY=key, MAX_CONTENT_LENGTH=64*1024*1024, SESSION_COOKIE_NAME='advent-calendar', SESSION_COOKIE_SECURE=True, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
 root = Path(os.environ.get('DATA_DIR', '/data'))
 root.mkdir(parents=True, exist_ok=True)
 
@@ -95,11 +95,11 @@ def login():
     if urlsplit(os.environ.get('FJORDHUB_URL','')).scheme != 'https':
         abort(503, 'Angiv FjordHubs HTTPS-adresse under installationen.')
     try:
-        result = requests.get(os.environ['FJORDHUB_URL'].rstrip('/')+'/api/hub/sso-verify', params={'app_id':'fjordjul','token':request.args.get('token','')}, headers={'X-Hub-Key':os.environ['FJORDHUB_API_KEY']}, timeout=6, allow_redirects=False)
+        result = requests.get(os.environ['FJORDHUB_URL'].rstrip('/')+'/api/hub/sso-verify', params={'app_id':'advent-calendar','token':request.args.get('token','')}, headers={'X-Hub-Key':os.environ['FJORDHUB_API_KEY']}, timeout=6, allow_redirects=False)
         result.raise_for_status()
         user = result.json()
     except (ValueError, requests.RequestException):
-        abort(403, 'Åbn FjordJul fra FjordHub igen.')
+        abort(403, 'Åbn Advent Calendar fra FjordHub igen.')
     if user.get('ok') is not True or user.get('role') not in ('user','admin') or not user.get('id'):
         abort(403)
     session.clear()

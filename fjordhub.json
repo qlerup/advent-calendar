@@ -1,16 +1,16 @@
 {
-  "id": "fjordjul",
-  "name": "FjordJul",
+  "id": "advent-calendar",
+  "name": "Advent Calendar",
   "tagline": "Din egen julekalender",
   "description": "Lav og del en julekalender med personlige overraskelser bag hver låge.",
   "icon": "gift",
   "accent": "#204d3c",
-  "container_name": "fjordjul",
+  "container_name": "advent-calendar",
   "default_port": 3048,
   "health_path": "/api/health",
-  "traefik_prefix": "/fjordjul",
-  "compose_dir_env": "FJORDJUL_DIR",
-  "source_url": "https://github.com/qlerup/fjordjul",
+  "traefik_prefix": "/advent-calendar",
+  "compose_dir_env": "ADVENT_CALENDAR_DIR",
+  "source_url": "https://github.com/qlerup/advent-calendar",
   "sort_order": 25,
   "setup_steps": [
     {
