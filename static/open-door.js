@@ -13,6 +13,7 @@ dialog.addEventListener('click', event => {
 });
 dialog.addEventListener('close', () => {
   body.replaceChildren();
+  opener?.querySelector('.opening-hinge')?.remove();
   opener?.classList.remove('flap-open');
   opener?.focus({preventScroll:true});
 });
@@ -54,33 +55,34 @@ board.addEventListener('click', async event => {
 });
 
 async function swingOpen(door, bounds) {
+  const hinge = document.createElement('div');
+  hinge.className = 'opening-hinge';
+  hinge.inert = true;
+  const rightSpace = document.documentElement.clientWidth - bounds.right;
+  const foldRight = bounds.left < bounds.width && rightSpace > bounds.left;
+  hinge.style.transformOrigin = foldRight ? 'right center' : 'left center';
   const face = document.createElement('div');
   face.className = 'opening-face';
-  Object.assign(face.style, {
-    left: bounds.x + 'px', top: bounds.y + 'px', width: bounds.width + 'px',
-    height: bounds.height + 'px', borderRadius: getComputedStyle(door).borderRadius
-  });
-  face.inert = true;
   const cover = board.querySelector('.cover-image');
   if (cover) {
     const photo = cover.cloneNode();
     const imageBounds = cover.getBoundingClientRect();
     Object.assign(photo.style, {
-    left: (imageBounds.x - bounds.x) + 'px', top: (imageBounds.y - bounds.y) + 'px',
-    width: imageBounds.width + 'px', height: imageBounds.height + 'px'
+      left: (imageBounds.x - bounds.x) + 'px', top: (imageBounds.y - bounds.y) + 'px',
+      width: imageBounds.width + 'px', height: imageBounds.height + 'px'
     });
     face.append(photo);
     face.classList.add('illustrated');
   }
   for (const label of door.children) face.append(label.cloneNode(true));
-  document.body.append(face);
+  const back = document.createElement('div');
+  back.className = 'opening-back';
+  hinge.append(face, back);
+  door.append(hinge);
   door.classList.add('flap-open');
-  try {
-    await face.animate([
-      {transform:'perspective(900px) rotateY(0deg)'},
-      {transform:'perspective(900px) rotateY(-84deg)'}
-    ], {duration:1100, endDelay:1000, easing:'ease-in-out', fill:'forwards'}).finished;
-  } finally {
-    face.remove();
-  }
+  const perspective = Math.max(900, bounds.width * 3);
+  await hinge.animate([
+    {transform:`perspective(${perspective}px) rotateY(0deg)`},
+    {transform:`perspective(${perspective}px) rotateY(${foldRight ? 180 : -180}deg)`}
+  ], {duration:1100, endDelay:1000, easing:'ease-in-out', fill:'forwards'}).finished;
 }

@@ -52,11 +52,14 @@
 .dialog-content {overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;padding:1rem clamp(1rem,3vw,2rem) 1.5rem}
 .dialog-content .attachment img,.dialog-content .attachment video {max-height:48dvh}
 html:has(#door-dialog[open]) {overflow:hidden}
-.opening-face {position:fixed;z-index:11;display:flex;flex-direction:column;align-items:center;justify-content:center;isolation:isolate;overflow:hidden;pointer-events:none;background:#f6f2e9;transform-origin:left center;backface-visibility:hidden;box-shadow:2px 2px 8px #33271938}
+.opening-hinge {position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
+.opening-face,.opening-back {position:absolute;inset:0;backface-visibility:hidden;box-shadow:2px 2px 8px #33271938}
+.opening-face {display:flex;flex-direction:column;align-items:center;justify-content:center;isolation:isolate;overflow:hidden;background:#f6f2e9}
+.opening-back {transform:rotateY(180deg);background:#f4ead8;border:1px solid #d5c9b4}
 .opening-face b {font: bold clamp(1.05rem,3vw,2rem)/1.1 Georgia,serif}
 .opening-face small {font-size:.77rem}
-.calendar-board.paper-board .flap.flap-open {background:#e8dfce;box-shadow:inset 2px 3px 9px #43372740}
-.flap-open > *,.flap.flap-open::after {visibility:hidden}
+.calendar-board.paper-board .flap.flap-open {z-index:1;background:#e8dfce;box-shadow:inset 2px 3px 9px #43372740}
+.flap-open > :not(.opening-hinge),.flap.flap-open::after {visibility:hidden}
 .opening-face .cover-image {max-width:none;max-height:none}
 .screen-door .attachment img,.screen-door .attachment video {max-height:80dvh}
 @media(max-width:600px){
