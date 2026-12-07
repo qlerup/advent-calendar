@@ -32,3 +32,4 @@
   </aside>
   {% endif %}
 </section>
+{% if not editing %}<script defer src="{{ url_for('static',filename='open-door.js') }}"></script>{% endif %}
