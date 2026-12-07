@@ -14,7 +14,7 @@
 <a href="{{ url_for('edit',cid=cal.id) if editing else url_for('preview',cid=cal.id,dato=today) if preview else url_for('view',token=token) }}">← {{ cal.title|read }}</a>
 <h1>{{ label(num) }}</h1>
 {% if editing %}
-<form method="post" enctype="multipart/form-data" class="composer">
+<form method="post" enctype="multipart/form-data" class="composer" data-upload-url="{{ url_for('start_upload',cid=cal.id,num=num) }}">
   {{ csrf() }}
   <div class="choices">
     <button class="choice" type="button" data-panel="message"><span aria-hidden="true">Aa</span>Opret tekst</button>
@@ -28,8 +28,9 @@
   <div id="selected" aria-live="polite"></div>
   {{ gallery() }}
   <details><summary>Andre filer</summary><label>Vælg filer<input type="file" name="files" multiple></label></details>
-  <footer><small>Maks. 64 MB samlet pr. gemning</small><button>Gem låge</button></footer>
+  <footer><button>Gem låge</button></footer>
 </form>
+<script defer src="{{ url_for('static',filename='vendor/tus.min.js') }}"></script>
 <script defer src="{{ url_for('static',filename='door.js') }}"></script>
 {% else %}
 <div class="door-content"><div class="body">{{ door.body|read if door }}</div>

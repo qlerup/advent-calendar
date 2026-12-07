@@ -114,3 +114,8 @@ html:has(#door-dialog[open]) {overflow:hidden}
   .editor-fields .flap {min-height:3.25rem}
   .editor-fields .ordinary-doors {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+.composer .upload-preview {display:grid;gap:.45rem;justify-items:start;overflow-wrap:anywhere}
+.composer .upload-preview :is(img,video) {width:auto;max-width:100%;height:auto;max-height:9rem}
+.composer .upload-preview progress {width:min(100%,18rem);accent-color:#286149}
+.composer footer button:disabled {opacity:.55;cursor:wait}

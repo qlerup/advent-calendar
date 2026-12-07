@@ -11,6 +11,41 @@ from app import app, db, decrypt, today
 
 
 class CalendarTest(unittest.TestCase):
+    def test_chunked_upload(self):
+        from zipfile import ZipFile
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess.update(owner='upload-owner',csrf='token')
+        edit = client.post('/', data=dict(csrf='token',title='Upload',year='2020')).location
+        door = edit+'/1'
+        headers = {'X-CSRF-Token':'token','Upload-Length':'6','Upload-Metadata':'filename YS5tcDQ='}
+        created = client.post(door+'/uploads',headers=headers)
+        self.assertEqual(created.status_code,201)
+        url = created.location
+        uid = url.rsplit('/',1)[1]
+
+        def send(offset, data):
+            return client.post(url, data=data, content_type='application/offset+octet-stream',
+                               headers={'X-CSRF-Token':'token','Upload-Offset':str(offset),'X-HTTP-Method-Override':'PATCH'})
+
+        self.assertEqual(send(0,b'abc').status_code,204)
+        self.assertEqual(send(0,b'abc').status_code,409)
+        self.assertEqual(client.head(url).headers['Upload-Offset'],'3')
+        fields = dict(csrf='token',uploaded=uid)
+        self.assertEqual(client.post(door,data=fields).status_code,409)
+        self.assertEqual(send(3,b'def').status_code,204)
+        self.assertEqual(client.post(edit+'/2',data=fields).status_code,409)
+        self.assertNotIn(b'a.mp4',client.get(door).data)
+        self.assertEqual(client.post(door,data=fields).status_code,302)
+        with app.app_context():
+            fid = db().execute('SELECT file_id FROM uploads WHERE id=?',(uid,)).fetchone()[0]
+        self.assertEqual(client.get(f'{door}/file/{fid}',headers={'Range':'bytes=2-4'}).data,b'cde')
+        with client.get(edit+'/download') as response, ZipFile(BytesIO(response.data)) as archive:
+            self.assertEqual(archive.read(next(n for n in archive.namelist() if n.endswith('/a.mp4'))),b'abcdef')
+        self.assertEqual(client.post(door,data=dict(csrf='token',remove=str(fid))).status_code,302)
+        with app.app_context():
+            self.assertFalse(db().execute('SELECT 1 FROM upload_parts WHERE upload=?',(uid,)).fetchone())
+
     def test_scratch_calendar(self):
         client = app.test_client()
         with client.session_transaction() as sess:

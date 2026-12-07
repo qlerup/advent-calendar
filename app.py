@@ -19,7 +19,7 @@ from flask import Flask, abort, g, redirect, render_template, request, session, 
 from flask.sessions import SecureCookieSessionInterface
 from io import BytesIO
 from PIL import Image, ImageOps
-from flask import send_file
+from flask import Response, send_file, stream_with_context
 from calendar_export import build_export
 from werkzeug.utils import secure_filename
 
@@ -39,6 +39,7 @@ def db():
         g.db = sqlite3.connect(root / 'calendar.sqlite', timeout=20)
         g.db.execute(f"""PRAGMA key = "x'{database_key}'" """)
         g.db.execute('PRAGMA temp_store=MEMORY')
+        g.db.execute('PRAGMA foreign_keys=ON')
         g.db.row_factory = sqlite3.Row
     return g.db
 
@@ -46,7 +47,7 @@ def db():
 @app.teardown_appcontext
 def close_db(error):
     if 'db' in g:
-        g.db.close()
+        g.pop('db').close()
 
 
 with app.app_context():
@@ -57,7 +58,13 @@ with app.app_context():
     CREATE TABLE IF NOT EXISTS opened_fields (calendar TEXT, viewer TEXT, number INTEGER,
         PRIMARY KEY(calendar,viewer,number));
     CREATE TABLE IF NOT EXISTS doors (calendar TEXT, number INTEGER, body BLOB, link BLOB, PRIMARY KEY(calendar,number));
-    CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
+    CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);
+    CREATE TABLE IF NOT EXISTS uploads (id TEXT PRIMARY KEY, calendar TEXT NOT NULL, number INTEGER NOT NULL,
+        owner TEXT NOT NULL, name BLOB NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0,
+        touched INTEGER NOT NULL, file_id INTEGER UNIQUE REFERENCES files(id) ON DELETE CASCADE);
+    CREATE INDEX IF NOT EXISTS pending_uploads ON uploads(touched) WHERE file_id IS NULL;
+    CREATE TABLE IF NOT EXISTS upload_parts (upload TEXT REFERENCES uploads(id) ON DELETE CASCADE,
+        start INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(upload,start));''')
     with db():
         db().execute('BEGIN IMMEDIATE')
         if 'foil' not in {row['name'] for row in db().execute('PRAGMA table_info(opened_fields)')}:
@@ -117,7 +124,7 @@ app.session_interface = CalendarSessions()
 def csrf():
     if request.endpoint != 'health' and not https_request() and not local_address():
         abort(403, 'Brug appens HTTPS-adresse.')
-    if request.method == 'POST' and (not session.get('csrf') or not hmac.compare_digest(session['csrf'], request.form.get('csrf',''))):
+    if request.method == 'POST' and (not session.get('csrf') or not hmac.compare_digest(session['csrf'], request.headers.get('X-CSRF-Token') or request.form.get('csrf',''))):
         abort(403)
 
 
@@ -276,6 +283,59 @@ def check_day(cal,num,as_of=None):
         abort(404)
 
 
+CHUNK_SIZE = 2 * 1024 * 1024
+
+
+@app.post('/edit/<cid>/<int:num>/uploads')
+def start_upload(cid, num):
+    check_day(owned(cid), num)
+    size = request.headers.get('Upload-Length', type=int)
+    if size is None or not 0 <= size <= 2**63 - 1:
+        abort(400)
+    try:
+        metadata = dict(item.split(' ', 1) for item in request.headers.get('Upload-Metadata','').split(','))
+        name = base64.b64decode(metadata['filename'], validate=True).decode('utf8')
+    except (ValueError, KeyError):
+        abort(400)
+    if not name or len(name) > 1024:
+        abort(400)
+    uid = secrets.token_hex(16)
+    now = int(time.time())
+    with db():
+        db().execute('DELETE FROM uploads WHERE file_id IS NULL AND touched<?', (now - 7*86400,))
+        db().execute('INSERT INTO uploads(id,calendar,number,owner,name,size,touched) VALUES(?,?,?,?,?,?,?)',
+                     (uid,cid,num,session['owner'],encrypt(name),size,now))
+    return '', 201, {'Location':url_for('upload_part',cid=cid,num=num,uid=uid),'Tus-Resumable':'1.0.0'}
+
+
+@app.route('/edit/<cid>/<int:num>/uploads/<uid>', methods=['HEAD','POST'])
+def upload_part(cid, num, uid):
+    check_day(owned(cid), num)
+    writing = request.method == 'POST'
+    if writing:
+        if request.headers.get('X-HTTP-Method-Override') != 'PATCH' or request.mimetype != 'application/offset+octet-stream':
+            abort(400)
+        data = request.stream.read(CHUNK_SIZE+1)
+        if len(data) > CHUNK_SIZE:
+            abort(413)
+    with db():
+        if writing:
+            db().execute('BEGIN IMMEDIATE')
+        row = db().execute('SELECT size,received FROM uploads WHERE id=? AND calendar=? AND number=? AND owner=? AND file_id IS NULL',
+                           (uid,cid,num,session['owner'])).fetchone() or abort(404)
+        offset = row['received']
+        if writing:
+            if request.headers.get('Upload-Offset',type=int) != offset:
+                abort(409)
+            if offset + len(data) > row['size']:
+                abort(400)
+            if data:
+                db().execute('INSERT INTO upload_parts VALUES(?,?,?)',(uid,offset,cipher.encrypt(data)))
+                offset += len(data)
+            db().execute('UPDATE uploads SET received=?, touched=? WHERE id=?',(offset,int(time.time()),uid))
+    return '', 204 if writing else 200, {'Upload-Offset':str(offset),'Upload-Length':str(row['size']),'Tus-Resumable':'1.0.0'}
+
+
 @app.route('/edit/<cid>/<int:num>',methods=['GET','POST'])
 def edit_door(cid,num):
     cal = owned(cid)
@@ -286,6 +346,11 @@ def edit_door(cid,num):
             abort(400,'Angiv et fuldt http- eller https-link.')
         with db():
             db().execute('INSERT OR REPLACE INTO doors VALUES(?,?,?,?)',(cid,num,encrypt(request.form.get('body','')),encrypt(link)))
+            for uid in request.form.getlist('uploaded'):
+                upload = db().execute('SELECT name FROM uploads WHERE id=? AND calendar=? AND number=? AND owner=? AND file_id IS NULL AND received=size',
+                                      (uid,cid,num,session['owner'])).fetchone() or abort(409,'Filen er ikke klar til at blive gemt.')
+                fid = db().execute('INSERT INTO files(calendar,number,name) VALUES(?,?,?)',(cid,num,upload['name'])).lastrowid
+                db().execute('UPDATE uploads SET file_id=? WHERE id=?',(fid,uid))
             for f in request.files.getlist('files'):
                 if f.filename:
                     db().execute('INSERT INTO files(calendar,number,name,data) VALUES(?,?,?,?)',(cid,num,encrypt(f.filename),cipher.encrypt(f.read())))
@@ -354,8 +419,36 @@ def serve_file(cal,num,fid):
                        (cal['id'],num,fid)).fetchone() or abort(404)
     name = decrypt(row['name'])
     mime = media(name)
+    if row['data'] is None:
+        upload = db().execute('SELECT id,size FROM uploads WHERE file_id=?',(fid,)).fetchone() or abort(404)
+        size = upload['size']
+        start, stop = 0, size
+        partial = False
+        if request.headers.get('Range') and size:
+            ranges = request.range
+            bounds = ranges.range_for_length(size) if ranges else None
+            if bounds is None:
+                return '', 416, {'Content-Range':f'bytes */{size}'}
+            start, stop = bounds
+            partial = True
+        response = Response(stream_with_context(file_parts(upload['id'],start,stop)), status=206 if partial else 200,
+                            mimetype=mime or 'application/octet-stream')
+        response.content_length = stop - start
+        response.headers['Accept-Ranges'] = 'bytes'
+        response.headers.set('Content-Disposition','inline' if mime else 'attachment',filename=secure_filename(name) or 'fil')
+        if partial:
+            response.headers['Content-Range'] = f'bytes {start}-{stop-1}/{size}'
+        return response
     return send_file(BytesIO(cipher.decrypt(row['data'])), mimetype=mime or 'application/octet-stream',
                      download_name=secure_filename(name) or 'fil', as_attachment=not mime, conditional=True)
+
+
+def file_parts(uid, start, stop):
+    # Include the part containing start when a video player seeks mid-part.
+    for offset, data in db().execute("""SELECT start,data FROM upload_parts WHERE upload=? AND start>=
+            (SELECT MAX(start) FROM upload_parts WHERE upload=? AND start<=?) AND start<? ORDER BY start""",
+            (uid,uid,start,stop)):
+        yield cipher.decrypt(data)[max(0,start-offset):stop-offset]
 
 
 @app.get('/edit/<cid>/download')
@@ -389,8 +482,12 @@ def download_calendar(cal, preview_day=None):
         entries.append((num, day, decrypt(door['body']) if door else '', decrypt(door['link']) if door else '', files))
 
     def read_file(fid):
-        return cipher.decrypt(conn.execute('SELECT data FROM files WHERE id=? AND calendar=?',
-                                           (fid, cal['id'])).fetchone()['data'])
+        upload = conn.execute('SELECT id,size FROM uploads WHERE file_id=?',(fid,)).fetchone()
+        if upload:
+            yield from file_parts(upload['id'],0,upload['size'])
+        else:
+            yield cipher.decrypt(conn.execute('SELECT data FROM files WHERE id=? AND calendar=?',
+                                              (fid, cal['id'])).fetchone()['data'])
 
     title = decrypt(cal['title'])
     cover = conn.execute('SELECT image FROM covers WHERE calendar=?', (cal['id'],)).fetchone()

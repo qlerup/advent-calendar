@@ -77,7 +77,7 @@ def build_export(title, entries, media_type, read_file, cover=None):
             for num, _, _, _, files in entries:
                 used = set()
                 for fid, name in files:
-                    writer.add_attachment(f'{door_name(num)} - {archive_name(name, used)}', read_file(fid))
+                    writer.add_attachment(f'{door_name(num)} - {archive_name(name, used)}', b''.join(read_file(fid)))
             pdf = BytesIO()
             writer.write(pdf)
             pdf.seek(0)
@@ -98,7 +98,9 @@ def build_export(title, entries, media_type, read_file, cover=None):
                     archive.writestr(folder + 'Tekst.pdf', calendar_pdf(title, [entry]).getvalue())
                     used.add('tekst.pdf')
                 for fid, name in files:
-                    archive.writestr(folder + archive_name(name, used), read_file(fid))
+                    with archive.open(folder + archive_name(name, used), 'w', force_zip64=True) as target:
+                        for part in read_file(fid):
+                            target.write(part)
         output.seek(0)
         return output, 'zip', 'application/zip'
     except BaseException:
