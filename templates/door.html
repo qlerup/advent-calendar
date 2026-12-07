@@ -2,7 +2,7 @@
 {% for f in files %}
   {% set name = f.name|read %}
   {% set mime = name|media %}
-  {% set src = url_for('editor_file',cid=cal.id,num=num,fid=f.id) if editing else url_for('file',token=token,num=num,fid=f.id) %}
+  {% set src = url_for('editor_file',cid=cal.id,num=num,fid=f.id) if editing or preview else url_for('file',token=token,num=num,fid=f.id) %}
   <figure class="attachment">
     {% if mime.startswith('image/') %}<img loading="lazy" src="{{ src }}" alt="{{ name }}">
     {% elif mime.startswith('video/') %}<video controls playsinline preload="metadata" src="{{ src }}" aria-label="{{ name }}"></video>{% endif %}
@@ -11,7 +11,7 @@
   </figure>
 {% endfor %}
 {% endmacro %}
-<a href="{{ url_for('edit',cid=cal.id) if editing else url_for('view',token=token) }}">← {{ cal.title|read }}</a>
+<a href="{{ url_for('edit',cid=cal.id) if editing else url_for('preview',cid=cal.id,dato=today) if preview else url_for('view',token=token) }}">← {{ cal.title|read }}</a>
 <h1>{{ label(num) }}</h1>
 {% if editing %}
 <form method="post" enctype="multipart/form-data" class="composer">

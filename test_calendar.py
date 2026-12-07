@@ -40,6 +40,15 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(saved.location,edit)
         self.assertEqual(get(client, edit+'/cover').mimetype,'image/webp')
         self.assertEqual(post(client,edit+'/1',body='Overraskelse',link='https://example.com',files=(BytesIO(b'min fil'),'gave.txt')).status_code,302)
+        preview = edit+'/preview'
+        self.assertIn(preview.encode(),get(client,edit).data)
+        self.assertEqual(get(receiver,preview).status_code,404)
+        front = get(client,preview+'?dato=2020-12-01').get_data(as_text=True)
+        self.assertIn(preview+'/1?dato=2020-12-01',front)
+        self.assertNotIn(preview+'/2?dato=',front)
+        self.assertIn(edit+'/cover',front)
+        self.assertIn(b'Overraskelse',get(client,preview+'/1?dato=2020-12-01').data)
+        self.assertEqual(get(client,preview+'/2?dato=2020-12-01').status_code,404)
         invite = post(client,edit+'/invite',expires=today().isoformat())
         self.assertEqual(invite.status_code,200)
         username,password = re.findall(r'<strong>([^<]+)</strong>',invite.get_data(as_text=True))
@@ -68,6 +77,8 @@ class CalendarTest(unittest.TestCase):
         from pypdf import PdfReader
 
         with patch('app.today', return_value=date(2020,12,23)):
+            self.assertEqual(get(receiver,path+'/24?dato=2020-12-24').status_code,404)
+            self.assertEqual(get(client,preview+'/download?dato=2020-12-24').mimetype,'application/pdf')
             for route in (path, edit):
                 self.assertEqual(get(receiver if route == path else client,route+'/download').status_code,404)
         pdf = get(receiver,path+'/download')

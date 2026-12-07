@@ -227,16 +227,34 @@ def guest_cover(token):
 
 @app.get('/s/<token>')
 def view(token):
-    cal = shared(token)
+    return calendar_front(shared(token), today(), token)
+
+
+def preview_date():
+    value = request.args.get('dato')
+    if not value:
+        return today()
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        abort(400, 'Vælg en gyldig testdato.')
+
+
+@app.get('/edit/<cid>/preview')
+def preview(cid):
+    return calendar_front(owned(cid), preview_date())
+
+
+def calendar_front(cal, day, token=None):
     order = list(range(1, 25))
     random.Random(cal['id']).shuffle(order)
-    return render_template('page.html',cal=cal,days=dates(cal),today=today(),token=token,
+    return render_template('page.html',cal=cal,days=dates(cal),today=day,token=token,preview=token is None,
                            order=order, has_cover=has_cover(cal['id']))
 
 
-def check_day(cal,num,public=False):
+def check_day(cal,num,as_of=None):
     days = dates(cal)
-    if not 1 <= num <= len(days) or (public and today() < days[num-1]):
+    if not 1 <= num <= len(days) or (as_of is not None and as_of < days[num-1]):
         abort(404)
 
 
@@ -262,21 +280,30 @@ def edit_door(cid,num):
 @app.get('/s/<token>/<int:num>')
 def open_door(token,num):
     cal = shared(token)
-    check_day(cal,num,True)
+    check_day(cal,num,today())
     return door_page(cal,num,False,token)
 
 
-def door_page(cal,num,editing,token):
+@app.get('/edit/<cid>/preview/<int:num>')
+def preview_door(cid,num):
+    cal = owned(cid)
+    day = preview_date()
+    check_day(cal,num,day)
+    return door_page(cal,num,False,None,day)
+
+
+def door_page(cal,num,editing,token,preview_day=None):
     args = (cal['id'],num)
     door = db().execute('SELECT * FROM doors WHERE calendar=? AND number=?',args).fetchone()
     files = db().execute('SELECT id,name FROM files WHERE calendar=? AND number=?',args).fetchall()
-    return render_template('page.html',cal=cal,num=num,door=door,files=files,editing=editing,token=token)
+    return render_template('page.html',cal=cal,num=num,door=door,files=files,editing=editing,token=token,
+                           preview=preview_day is not None,today=preview_day)
 
 
 @app.get('/s/<token>/<int:num>/file/<int:fid>')
 def file(token,num,fid):
     cal = shared(token)
-    check_day(cal,num,True)
+    check_day(cal,num,today())
     return serve_file(cal,num,fid)
 
 
@@ -306,9 +333,14 @@ def guest_download(token):
     return download_calendar(shared(token))
 
 
-def download_calendar(cal):
+@app.get('/edit/<cid>/preview/download')
+def preview_download(cid):
+    return download_calendar(owned(cid), preview_date())
+
+
+def download_calendar(cal, preview_day=None):
     days = dates(cal)
-    if today() < max(days):
+    if (preview_day or today()) < max(days):
         abort(404)
     conn = db()
     conn.execute('BEGIN')

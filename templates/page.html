@@ -11,8 +11,15 @@
 {% include 'door.html' %}
 {% elif cal %}
 {% if editing %}<a href="{{ url_for('home') }}">← Mine kalendere</a>{% endif %}<h1>{{ cal.title|read }}</h1>
-{% if editing %}<form class="cover-form" method="post" action="{{ url_for('invite',cid=cal.id) }}"><h2>Del kalenderen</h2>{{ csrf() }}<label>Modtagerens adgang udløber efter<input type="date" name="expires" value="{{ expiry }}" required></label><button>Opret midlertidigt modtagerlogin</button></form>{% for guest in guests %}<form method="post" action="{{ url_for('revoke',cid=cal.id,gid=guest.id) }}">{{ csrf() }}<p>{{ guest.username }} · til {{ guest.expires }} <button>Tilbagekald adgang</button></p></form>{% endfor %}<p>Vælg en låge for at redigere den.</p>{% endif %}
-{% if today >= days|max %}<p><a class="calendar-download" href="{{ url_for('owner_download',cid=cal.id) if editing else url_for('guest_download',token=token) }}">Download hele kalenderen</a></p>{% endif %}
+{% if preview %}
+<form class="preview-tools" method="get">
+  <a href="{{ url_for('edit',cid=cal.id) }}">← Tilbage til redigering</a>
+  <label>Modtagervisning · Testdato<input type="date" name="dato" value="{{ today }}" required></label>
+  <button>Vis på dato</button>
+</form>
+{% endif %}
+{% if editing %}<a class="calendar-download" href="{{ url_for('preview',cid=cal.id) }}">Se kalender</a><form class="cover-form" method="post" action="{{ url_for('invite',cid=cal.id) }}"><h2>Del kalenderen</h2>{{ csrf() }}<label>Modtagerens adgang udløber efter<input type="date" name="expires" value="{{ expiry }}" required></label><button>Opret midlertidigt modtagerlogin</button></form>{% for guest in guests %}<form method="post" action="{{ url_for('revoke',cid=cal.id,gid=guest.id) }}">{{ csrf() }}<p>{{ guest.username }} · til {{ guest.expires }} <button>Tilbagekald adgang</button></p></form>{% endfor %}<p>Vælg en låge for at redigere den.</p>{% endif %}
+{% if today >= days|max %}<p><a class="calendar-download" href="{{ url_for('owner_download',cid=cal.id) if editing else url_for('preview_download',cid=cal.id,dato=today) if preview else url_for('guest_download',token=token) }}">Download hele kalenderen</a></p>{% endif %}
 {% include 'calendar.html' %}
 {% else %}<h1>{{ 'Alle julekalendere' if all_calendars else 'Mine julekalendere' }}</h1>{% if session.role=='admin' %}<a href="{{ url_for('home') if all_calendars else url_for('home',alle=1) }}">{{ 'Vis mine kalendere' if all_calendars else 'Administrer alle kalendere' }}</a>{% endif %}{% for row in rows %}<p><a href="{{ url_for('edit',cid=row.id) }}">{{ row.title|read }} · {{ row.year }}</a></p>{% endfor %}
 <h2>Opret julekalender</h2><form method="post">{{ csrf() }}<label>Kalenderens navn<input name="title" maxlength="160" required placeholder="Jul hos familien"></label><label>År<input type="number" min="2000" max="9999" name="year" required value="{{ year }}"></label><label><input type="checkbox" name="advent"> Tilføj fire adventslåger ud over de 24 decemberlåger</label><button>Opret kalender</button></form>{% endif %}</main></html>
