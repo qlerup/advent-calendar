@@ -12,6 +12,7 @@
 {% endmacro %}
 {% if editing %}
 <form class="cover-form" method="post" enctype="multipart/form-data" action="{{ url_for('update_cover',cid=cal.id) }}">
+  {{ csrf() }}
   <h2>Kalenderens forside</h2>
   {% if has_cover %}<img class="cover-thumb" src="{{ url_for('owner_cover',cid=cal.id) }}" alt="Nuværende forside">{% endif %}
   <label>Vælg forsidebillede<input type="file" name="cover" accept="image/jpeg,image/png,image/webp" required></label>

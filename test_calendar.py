@@ -33,7 +33,11 @@ class CalendarTest(unittest.TestCase):
         picture = BytesIO()
         Image.new('RGB',(90,60),'darkred').save(picture,'PNG')
         picture.seek(0)
-        self.assertEqual(post(client, edit+'/cover', cover=(picture,'forside.png')).status_code,302)
+        html = get(client,edit).get_data(as_text=True)
+        cover_form = re.search(r'<form\b[^>]*action="' + re.escape(edit+'/cover') + r'"[^>]*>(.*?)</form>', html, re.S)[1]
+        token = re.search(r'name="csrf" value="([^"]+)"', cover_form)[1]
+        saved = client.post(edit+'/cover', base_url=origin, data={'csrf':token, 'cover':(picture,'forside.png')})
+        self.assertEqual(saved.location,edit)
         self.assertEqual(get(client, edit+'/cover').mimetype,'image/webp')
         self.assertEqual(post(client,edit+'/1',body='Overraskelse',link='https://example.com',files=(BytesIO(b'min fil'),'gave.txt')).status_code,302)
         invite = post(client,edit+'/invite',expires=today().isoformat())
