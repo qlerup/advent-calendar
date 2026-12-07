@@ -31,3 +31,27 @@
   .advent-doors {padding-left:.25rem}
 }
 .preview-tools {display:flex;align-items:end;flex-wrap:wrap;gap:1rem;padding:1rem;background:#fffdf6;border:1px solid #d5cdba;border-radius:.65rem}.preview-tools label {margin:0}.preview-tools a {align-self:center}
+
+.calendar-screen main {display:flex;flex-direction:column;max-width:none;min-height:100vh;min-height:100dvh;margin:0;padding:0}
+.screen-bar {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem 1rem;padding:.45rem clamp(.75rem,2vw,2rem);background:#173e32;color:#fff4d8}
+.screen-bar h1 {flex:1 1 12rem;min-width:0;font-size:clamp(1.25rem,3vw,2rem);margin:.2rem 0}
+.screen-bar a,.screen-bar summary {color:inherit;cursor:pointer}
+.screen-bar > a,.screen-bar summary,.screen-toggle {min-height:44px;align-content:center}
+.screen-toggle {font:inherit;padding:.45rem .8rem;border:1px solid currentColor;border-radius:.4rem;background:transparent;color:inherit;cursor:pointer}
+.screen-settings {position:relative}
+.screen-settings .preview-tools {position:absolute;z-index:2;top:100%;right:0;width:17rem;max-width:90vw;color:#213e34;box-shadow:0 .4rem 1rem #0002}
+.calendar-screen .paper-board {flex:1;margin:0;border:0;border-radius:0;padding:clamp(.5rem,2vw,2rem)}
+.calendar-screen .ordinary-doors {grid-template-rows:repeat(6,minmax(44px,1fr))}
+.screen-door {flex:1;padding:clamp(1rem,4vw,4rem)}
+.screen-door .screen-toggle {float:right}
+.screen-door h1 {clear:both}
+.screen-door .body {max-width:72ch}
+.screen-door .attachment img,.screen-door .attachment video {max-height:80dvh}
+@media(max-width:600px){
+  .screen-bar {gap:0 .8rem}
+  .screen-bar h1 {flex-basis:100%}
+  .screen-settings {position:static}
+  .screen-settings .preview-tools {position:static;width:auto;box-shadow:none}
+  .screen-settings[open] {flex-basis:100%}
+  .calendar-screen .ordinary-doors {grid-template-rows:repeat(8,minmax(44px,1fr))}
+}
