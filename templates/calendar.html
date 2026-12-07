@@ -1,0 +1,33 @@
+{% macro tile(n, slot='') %}
+  {% set day = days[n-1] %}
+  {% set active = editing or day <= today %}
+  {% set tag = 'a' if active else 'div' %}
+  <{{ tag }} class="flap {{ 'available' if active else 'locked' }}"
+    {% if slot %}style="grid-area:{{ slot }}"{% endif %}
+    {% if active %}href="{{ url_for('edit_door',cid=cal.id,num=n) if editing else url_for('open_door',token=token,num=n) }}"{% endif %}
+    aria-label="{{ label(n) }} · {{ 'Åbner ' if not active }}{{ day.strftime('%d/%m') }}">
+    <b>{{ n if n <= 24 else label(n) }}</b>
+    {% if editing or n > 24 %}<small>{{ day.strftime('%d/%m') }}</small>{% endif %}
+  </{{ tag }}>
+{% endmacro %}
+{% if editing %}
+<form class="cover-form" method="post" enctype="multipart/form-data" action="{{ url_for('update_cover',cid=cal.id) }}">
+  <h2>Kalenderens forside</h2>
+  {% if has_cover %}<img class="cover-thumb" src="{{ url_for('owner_cover',cid=cal.id) }}" alt="Nuværende forside">{% endif %}
+  <label>Vælg forsidebillede<input type="file" name="cover" accept="image/jpeg,image/png,image/webp" required></label>
+  <button>Gem forside</button>
+  {% if has_cover %}<button class="neutral-button" name="remove" value="1" formnovalidate>Brug neutral forside</button>{% endif %}
+</form>
+{% endif %}
+<section aria-label="Kalenderlåger" class="calendar-board {{ 'editor-board' if editing else 'paper-board' }} {{ 'with-advent' if cal.advent }} {{ 'illustrated' if not editing and has_cover }}">
+  {% if not editing and has_cover %}<img class="cover-image" src="{{ url_for('guest_cover',token=token) }}" alt="">{% endif %}
+  <div class="ordinary-doors">
+    {% if editing %}{% for n in range(1,25) %}{{ tile(n) }}{% endfor %}
+    {% else %}{% for n in order %}{{ tile(n, 'abcdefghijklmnopqrstuvwx'[loop.index0]) }}{% endfor %}{% endif %}
+  </div>
+  {% if cal.advent %}
+  <aside class="advent-doors" aria-label="Adventslåger">
+    {% for n in range(25,29) %}{{ tile(n) }}{% endfor %}
+  </aside>
+  {% endif %}
+</section>

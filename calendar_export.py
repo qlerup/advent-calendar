@@ -13,7 +13,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer
 
 
 font_dir = Path(reportlab.__file__).parent / 'fonts'
@@ -30,10 +30,12 @@ def door_name(num):
     return f'Låge {num:02}' if num <= 24 else f'{num - 24}. advent'
 
 
-def calendar_pdf(title, entries):
+def calendar_pdf(title, entries, cover=None):
     output = BytesIO()
     doc = SimpleDocTemplate(output, pagesize=A4, title=title, leftMargin=48, rightMargin=48)
     story = [Paragraph(escape(title), title_style), Spacer(1, 10)]
+    if cover:
+        story.append(Image(BytesIO(cover), width=doc.width - 12, height=235, kind='proportional'))
     for num, day, body, link, files in entries:
         story.append(Paragraph(f'{door_name(num)} · {day:%d.%m.%Y}', door_style))
         if body:
@@ -62,14 +64,14 @@ def archive_name(name, used):
     return candidate
 
 
-def build_export(title, entries, media_type, read_file):
+def build_export(title, entries, media_type, read_file, cover=None):
     def is_media(name):
         mime = media_type(name) or guess_type(name)[0] or ''
         return mime.startswith(('image/', 'video/'))
 
     has_media = any(is_media(name) for *_, files in entries for _, name in files)
     if not has_media:
-        pdf = calendar_pdf(title, entries)
+        pdf = calendar_pdf(title, entries, cover)
         if any(files for *_, files in entries):
             writer = PdfWriter(clone_from=PdfReader(pdf))
             for num, _, _, _, files in entries:
@@ -85,6 +87,8 @@ def build_export(title, entries, media_type, read_file):
     output = TemporaryFile()
     try:
         with ZipFile(output, 'w') as archive:
+            if cover:
+                archive.writestr('Forside.webp', cover)
             for entry in entries:
                 num, _, body, link, files = entry
                 folder = door_name(num) + '/'

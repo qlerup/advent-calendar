@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import random
 import time
 from werkzeug.security import generate_password_hash, check_password_hash
 import base64
@@ -17,6 +18,7 @@ from cryptography.fernet import Fernet
 from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 from flask.sessions import SecureCookieSessionInterface
 from io import BytesIO
+from PIL import Image, ImageOps
 from flask import send_file
 from calendar_export import build_export
 from werkzeug.utils import secure_filename
@@ -50,6 +52,7 @@ def close_db(error):
 with app.app_context():
     db().executescript('''CREATE TABLE IF NOT EXISTS calendars (id TEXT PRIMARY KEY, owner TEXT, title BLOB, year INTEGER, advent INTEGER, token BLOB, digest TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, calendar TEXT, username TEXT, password TEXT, initial INTEGER, expires TEXT, attempts INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS covers (calendar TEXT PRIMARY KEY, image BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS doors (calendar TEXT, number INTEGER, body BLOB, link BLOB, PRIMARY KEY(calendar,number));
     CREATE TABLE IF NOT EXISTS files (id INTEGER PRIMARY KEY, calendar TEXT, number INTEGER, name BLOB, data BLOB);''')
 
@@ -176,13 +179,59 @@ def shared(token):
 @app.get('/edit/<cid>')
 def edit(cid):
     cal = owned(cid)
-    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, has_cover=has_cover(cid), share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+
+
+def has_cover(cid):
+    return db().execute('SELECT 1 FROM covers WHERE calendar=?', (cid,)).fetchone() is not None
+
+
+@app.post('/edit/<cid>/cover')
+def update_cover(cid):
+    owned(cid)
+    if request.form.get('remove'):
+        with db():
+            db().execute('DELETE FROM covers WHERE calendar=?', (cid,))
+    else:
+        upload = request.files.get('cover')
+        if not upload:
+            abort(400, 'Vælg et forsidebillede.')
+        try:
+            with Image.open(upload.stream, formats=('JPEG', 'PNG', 'WEBP')) as image:
+                if image.width * image.height > 32_000_000:
+                    abort(400, 'Vælg et billede på højst 32 megapixel.')
+                image.thumbnail((2200, 2200))
+                output = BytesIO()
+                ImageOps.exif_transpose(image).convert('RGBA').save(output, 'WEBP', quality=88)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            abort(400, 'Vælg et gyldigt JPG-, PNG- eller WebP-billede.')
+        with db():
+            db().execute('INSERT OR REPLACE INTO covers VALUES(?,?)', (cid, cipher.encrypt(output.getvalue())))
+    return redirect(url_for('edit', cid=cid))
+
+
+def cover_image(cal):
+    row = db().execute('SELECT image FROM covers WHERE calendar=?', (cal['id'],)).fetchone() or abort(404)
+    return send_file(BytesIO(cipher.decrypt(row['image'])), mimetype='image/webp')
+
+
+@app.get('/edit/<cid>/cover')
+def owner_cover(cid):
+    return cover_image(owned(cid))
+
+
+@app.get('/s/<token>/cover')
+def guest_cover(token):
+    return cover_image(shared(token))
 
 
 @app.get('/s/<token>')
 def view(token):
     cal = shared(token)
-    return render_template('page.html',cal=cal,days=dates(cal),today=today(),token=token)
+    order = list(range(1, 25))
+    random.Random(cal['id']).shuffle(order)
+    return render_template('page.html',cal=cal,days=dates(cal),today=today(),token=token,
+                           order=order, has_cover=has_cover(cal['id']))
 
 
 def check_day(cal,num,public=False):
@@ -276,7 +325,9 @@ def download_calendar(cal):
                                            (fid, cal['id'])).fetchone()['data'])
 
     title = decrypt(cal['title'])
-    stream, extension, mime = build_export(title, entries, media, read_file)
+    cover = conn.execute('SELECT image FROM covers WHERE calendar=?', (cal['id'],)).fetchone()
+    stream, extension, mime = build_export(title, entries, media, read_file,
+                                           cipher.decrypt(cover['image']) if cover else None)
     return send_file(stream, as_attachment=True, mimetype=mime,
                      download_name=f"{secure_filename(title) or 'Kalender'}-{cal['year']}.{extension}")
 

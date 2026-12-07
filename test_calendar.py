@@ -28,6 +28,12 @@ class CalendarTest(unittest.TestCase):
             self.assertEqual(get(client,'/hub-login?token=test').status_code,302)
         edit = post(client,'/',title='Familiejul',year='2020',advent='on').location
         self.assertIn(b'4. advent',get(client,edit).data)
+        from PIL import Image
+        picture = BytesIO()
+        Image.new('RGB',(90,60),'darkred').save(picture,'PNG')
+        picture.seek(0)
+        self.assertEqual(post(client, edit+'/cover', cover=(picture,'forside.png')).status_code,302)
+        self.assertEqual(get(client, edit+'/cover').mimetype,'image/webp')
         self.assertEqual(post(client,edit+'/1',body='Overraskelse',link='https://example.com',files=(BytesIO(b'min fil'),'gave.txt')).status_code,302)
         invite = post(client,edit+'/invite',expires=today().isoformat())
         self.assertEqual(invite.status_code,200)
@@ -38,13 +44,17 @@ class CalendarTest(unittest.TestCase):
             guest = db().execute('SELECT id FROM guests').fetchone()[0]
             fid = db().execute('SELECT id FROM files').fetchone()[0]
         file = f'{path}/1/file/{fid}'
-        for url in (path,path+'/1',file,edit):
+        for url in (path,path+'/1',file,edit,path+'/cover',edit+'/cover'):
             self.assertIn(get(receiver,url).status_code,(403,404))
         get(receiver,path+'/login')
         first = post(receiver,path+'/login',username=username,password=password).location
         self.assertEqual(get(receiver,file).status_code,403)
         self.assertEqual(post(receiver,first,password='December-gaver!',confirm='December-gaver!').status_code,302)
         self.assertEqual(get(receiver,file).data,b'min fil')
+        front = get(receiver,path).get_data(as_text=True)
+        self.assertIn('illustrated',front)
+        self.assertEqual(front,get(receiver,path).get_data(as_text=True))
+        self.assertEqual(get(receiver,path+'/cover').mimetype,'image/webp')
         self.assertIn(b'Overraskelse',get(receiver,path+'/1').data)
         from datetime import date
         from zipfile import ZipFile
@@ -73,6 +83,7 @@ class CalendarTest(unittest.TestCase):
                 download = get(c,base+'/download')
             self.assertEqual(download.mimetype,'application/zip')
             with download, ZipFile(BytesIO(download.data)) as archive:
+                self.assertIn('Forside.webp',archive.namelist())
                 self.assertEqual(len([n for n in archive.namelist() if n.endswith('/')]),28)
                 self.assertEqual(archive.read('Låge 01/jul (2).jpg'),b'andet billede')
                 self.assertEqual(archive.read('Låge 01/jul.mp4'),b'videoindhold')
@@ -82,6 +93,9 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(post(client,edit+'/invite/'+guest+'/revoke').status_code,302)
         self.assertEqual(get(receiver,file).status_code,403)
         self.assertEqual(get(receiver,path+'/download').status_code,403)
+        self.assertEqual(get(receiver,path+'/cover').status_code,403)
+        self.assertEqual(post(client,edit+'/cover',remove='1').status_code,302)
+        self.assertEqual(get(client,edit+'/cover').status_code,404)
         from pathlib import Path
         raw = (Path(storage.name)/'calendar.sqlite').read_bytes()
         self.assertFalse(raw.startswith(b'SQLite format'))
