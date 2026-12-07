@@ -10,7 +10,7 @@ services:
       FJORDHUB_URL: ${HUB_HTTPS_URL:?Angiv FjordHubs HTTPS-adresse}
       FJORDHUB_API_KEY: ${FJORDHUB_API_KEY:?Mangler integrationsnøgle}
     volumes:
-      - calendar:/data
+      - "${CALENDAR_DATA_DIR:-calendar}:/data"
     tmpfs:
       - /tmp
 volumes:

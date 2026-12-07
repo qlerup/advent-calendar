@@ -27,9 +27,9 @@
         {
           "key": "HUB_HTTPS_URL",
           "label": "FjordHubs HTTPS-adresse",
-          "type": "text",
+          "type": "url",
           "default": "",
-          "hint": "Eksempel: https://hub.example.dk"
+          "hint": "Den HTTPS-adresse, du bruger til FjordHub."
         },
         {
           "key": "SECRET_KEY",
@@ -39,6 +39,20 @@
           "hint": "Gem en sikker kopi sammen med din backup."
         }
       ]
+    },
+    {
+      "id": "storage",
+      "title": "Lagerplacering",
+      "fields": [
+        {
+          "key": "CALENDAR_DATA_DIR",
+          "type": "path",
+          "label": "Mappe til kalenderdata og filer",
+          "default": "/opt/advent-calendar/data",
+          "hint": "Vælg en lokal mappe eller et monteret NFS-share med fungerende fillåsning og skriveadgang for UID 10001."
+        }
+      ]
     }
-  ]
+  ],
+  "icon_url": "https://raw.githubusercontent.com/qlerup/advent-calendar/main/static/advent-calendar.png"
 }
