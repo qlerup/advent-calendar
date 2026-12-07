@@ -1,0 +1,41 @@
+<a href="{{ url_for('home') }}">← Mine kalendere</a>
+<div class="editor-title">
+  <h1>{{ cal.title|read }}</h1>
+  <div class="editor-actions">
+    {% if today >= days|max %}<a href="{{ url_for('owner_download',cid=cal.id) }}">Download hele kalenderen</a>{% endif %}
+    <a class="calendar-download" href="{{ url_for('preview',cid=cal.id) }}">Se kalender</a>
+  </div>
+</div>
+<div class="editor-layout">
+  <section class="editor-panel editor-fields">
+    <h2>{{ 'Rediger skrabefelter' if cal.kind == 'scratch' else 'Rediger låger' }}</h2>
+    {% include 'calendar.html' %}
+  </section>
+  <section class="editor-panel editor-sharing">
+    <h2>Del kalenderen</h2>
+    <form method="post" action="{{ url_for('invite',cid=cal.id) }}">
+      {{ csrf() }}
+      {% if invite_error %}<p role="alert">{{ invite_error }}</p>{% endif %}
+      <label>Modtagerens brugernavn<input name="username" maxlength="128" autocomplete="off" value="{{ request.form.get('username','') }}" required></label>
+      <label>Midlertidig startkode (12–128 tegn)<input type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+      <label>Modtagerens adgang udløber efter<input type="date" name="expires" value="{{ request.form.get('expires',expiry) }}" required></label>
+      <button>Opret midlertidigt modtagerlogin</button>
+    </form>
+    {% if guests %}<h3>Modtagere</h3>
+    {% for guest in guests %}
+    <form class="editor-guest" method="post" action="{{ url_for('revoke',cid=cal.id,gid=guest.id) }}">
+      {{ csrf() }}
+      <div>{{ guest.username }}<small>Adgang til {{ guest.expires }}</small></div>
+      <button>Tilbagekald adgang</button>
+    </form>
+    {% endfor %}{% endif %}
+  </section>
+<form class="editor-panel editor-cover" method="post" enctype="multipart/form-data" action="{{ url_for('update_cover',cid=cal.id) }}">
+  {{ csrf() }}
+  <h2>Kalenderens forside</h2>
+  {% if has_cover %}<img class="cover-thumb" src="{{ url_for('owner_cover',cid=cal.id) }}" alt="Nuværende forside">{% endif %}
+  <label>Vælg forsidebillede<input type="file" name="cover" accept="image/jpeg,image/png,image/webp" required></label>
+  <button>Gem forside</button>
+  {% if has_cover %}<button class="neutral-button" name="remove" value="1" formnovalidate>Brug neutral forside</button>{% endif %}
+</form>
+</div>

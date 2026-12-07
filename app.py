@@ -52,6 +52,7 @@ def close_db(error):
 with app.app_context():
     db().executescript('''CREATE TABLE IF NOT EXISTS calendars (id TEXT PRIMARY KEY, owner TEXT, title BLOB, year INTEGER, advent INTEGER, token BLOB, digest TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS guests (id TEXT PRIMARY KEY, calendar TEXT, username TEXT, password TEXT, initial INTEGER, expires TEXT, attempts INTEGER DEFAULT 0, locked_until INTEGER DEFAULT 0);
+    CREATE UNIQUE INDEX IF NOT EXISTS guest_calendar_username ON guests(calendar,username);
     CREATE TABLE IF NOT EXISTS covers (calendar TEXT PRIMARY KEY, image BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS opened_fields (calendar TEXT, viewer TEXT, number INTEGER,
         PRIMARY KEY(calendar,viewer,number));
@@ -189,9 +190,9 @@ def shared(token):
 
 
 @app.get('/edit/<cid>')
-def edit(cid):
+def edit(cid, invite_error=None):
     cal = owned(cid)
-    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, has_cover=has_cover(cid), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, invite_error=invite_error, has_cover=has_cover(cid), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
 
 
 def has_cover(cid):
@@ -413,11 +414,18 @@ def invite(cid):
         abort(400)
     if expires < today():
         abort(400,'Vælg en udløbsdato fra i dag.')
-    username = 'jul-' + secrets.token_hex(5)
-    password = secrets.token_urlsafe(15)
+    username = request.form.get('username','').strip()
+    password = request.form.get('password','')
+    if not 1 <= len(username) <= 128 or not username.isprintable():
+        return edit(cid,'Vælg et brugernavn på 1–128 tegn.'), 400
+    if not 12 <= len(password) <= 128:
+        return edit(cid,'Vælg en startkode på 12–128 tegn.'), 400
     with db():
-        db().execute('INSERT INTO guests(id,calendar,username,password,initial,expires) VALUES(?,?,?,?,1,?)',
-                     (secrets.token_hex(16),cid,username,generate_password_hash(password),expires.isoformat()))
+        created = db().execute('''INSERT INTO guests(id,calendar,username,password,initial,expires) VALUES(?,?,?,?,1,?)
+                                  ON CONFLICT(calendar,username) DO NOTHING''',
+                               (secrets.token_hex(16),cid,username,generate_password_hash(password),expires.isoformat()))
+        if not created.rowcount:
+            return edit(cid,'Brugernavnet er allerede i brug på denne kalender. Vælg et andet.'), 409
     return render_template('page.html',credentials=True,cal=cal,username=username,password=password,expires=expires,share=url_for('guest_login',token=decrypt(cal['token']),bruger=username,_external=True,_scheme='https' if https_request() else 'http'))
 
 

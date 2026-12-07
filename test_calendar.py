@@ -93,9 +93,12 @@ class CalendarTest(unittest.TestCase):
         self.assertIn(edit+'/cover',front)
         self.assertIn(b'Overraskelse',get(client,preview+'/1?dato=2020-12-01').data)
         self.assertEqual(get(client,preview+'/2?dato=2020-12-01').status_code,404)
-        invite = post(client,edit+'/invite',expires=today().isoformat())
+        login = dict(username='Familien',password='Jul-i-december',expires=today().isoformat())
+        invite = post(client,edit+'/invite',**login)
         self.assertEqual(invite.status_code,200)
         username,password = re.findall(r'<strong>([^<]+)</strong>',invite.get_data(as_text=True))
+        self.assertEqual((username,password),(login['username'],login['password']))
+        self.assertEqual(post(client,edit+'/invite',**login).status_code,409)
         with app.app_context():
             cal = db().execute('SELECT * FROM calendars').fetchone()
             path = '/s/'+decrypt(cal['token'])

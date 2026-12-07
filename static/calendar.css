@@ -81,3 +81,36 @@ html:has(#door-dialog[open]) {overflow:hidden}
   .screen-settings[open] {flex-basis:100%}
   .calendar-screen .ordinary-doors {grid-template-rows:repeat(8,minmax(44px,1fr))}
 }
+
+.editor-screen {--gutter:clamp(1rem,2.4vw,3.5rem)}
+.editor-screen > header {padding:.7rem var(--gutter)}
+.editor-screen main {width:100%;max-width:none;padding:1.25rem var(--gutter) 2rem}
+.editor-title,.editor-actions {display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.editor-title {margin:.75rem 0 1.5rem}
+.editor-title h1 {margin:0;font-size:clamp(2rem,4vw,3.6rem)}
+.editor-layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(19rem,1fr);grid-template-areas:"fields sharing" "fields cover";align-items:start;gap:1rem}
+.editor-panel {min-width:0;max-width:none;margin:0;padding:clamp(1rem,1.5vw,2rem);background:#fffdf6;border:1px solid #d5cdba;border-radius:.75rem}
+.editor-panel h2 {margin:0 0 1rem;font-size:1.5rem}
+.editor-fields {grid-area:fields}
+.editor-fields .editor-board {margin:0}
+.editor-fields .flap {min-height:clamp(4rem,9vh,8rem)}
+.editor-sharing {grid-area:sharing}
+.editor-sharing form {max-width:none}
+.editor-guest {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;padding:.65rem 0;border-top:1px solid #d5cdba}
+.editor-guest small {display:block}
+.editor-guest button {background:transparent;color:#873428;border:1px solid #bb9184;padding:.4rem .7rem}
+.editor-sharing [role=alert] {color:#873428}
+.editor-cover {grid-area:cover}
+.editor-cover .cover-thumb {width:100%;height:auto;max-height:14rem;object-fit:contain;background:#f2ede1}
+.editor-panel input {min-width:0;max-width:100%}
+@media(min-width:1550px){
+  .editor-layout {grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr);grid-template-areas:"fields sharing cover"}
+}
+@media(max-width:900px){
+  .editor-layout {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"fields fields" "sharing cover"}
+}
+@media(max-width:640px){
+  .editor-layout {grid-template-columns:minmax(0,1fr);grid-template-areas:"fields" "sharing" "cover"}
+  .editor-fields .flap {min-height:3.25rem}
+  .editor-fields .ordinary-doors {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
