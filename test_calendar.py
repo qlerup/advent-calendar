@@ -28,6 +28,7 @@ class CalendarTest(unittest.TestCase):
             self.assertEqual(get(client,'/hub-login?token=test').status_code,302)
         edit = post(client,'/',title='Familiejul',year='2020',advent='on').location
         self.assertIn(b'4. advent',get(client,edit).data)
+        self.assertNotIn(b'/s/',get(client,edit).data)
         from PIL import Image
         picture = BytesIO()
         Image.new('RGB',(90,60),'darkred').save(picture,'PNG')
@@ -46,7 +47,9 @@ class CalendarTest(unittest.TestCase):
         file = f'{path}/1/file/{fid}'
         for url in (path,path+'/1',file,edit,path+'/cover',edit+'/cover'):
             self.assertIn(get(receiver,url).status_code,(403,404))
-        get(receiver,path+'/login')
+        share = re.search(r'<input readonly value="([^"]+)">',invite.get_data(as_text=True))[1]
+        self.assertEqual(share,origin+path+'/login?bruger='+username)
+        self.assertIn(f'value="{username}"',get(receiver,share).get_data(as_text=True))
         first = post(receiver,path+'/login',username=username,password=password).location
         self.assertEqual(get(receiver,file).status_code,403)
         self.assertEqual(post(receiver,first,password='December-gaver!',confirm='December-gaver!').status_code,302)

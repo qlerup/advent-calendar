@@ -179,7 +179,7 @@ def shared(token):
 @app.get('/edit/<cid>')
 def edit(cid):
     cal = owned(cid)
-    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, has_cover=has_cover(cid), share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, has_cover=has_cover(cid), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
 
 
 def has_cover(cid):
@@ -351,7 +351,7 @@ def invite(cid):
     with db():
         db().execute('INSERT INTO guests(id,calendar,username,password,initial,expires) VALUES(?,?,?,?,1,?)',
                      (secrets.token_hex(16),cid,username,generate_password_hash(password),expires.isoformat()))
-    return render_template('page.html',credentials=True,cal=cal,username=username,password=password,share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'))
+    return render_template('page.html',credentials=True,cal=cal,username=username,password=password,expires=expires,share=url_for('guest_login',token=decrypt(cal['token']),bruger=username,_external=True,_scheme='https' if https_request() else 'http'))
 
 
 @app.post('/edit/<cid>/invite/<gid>/revoke')
@@ -386,7 +386,7 @@ def guest_login(token):
                 attempts = guest['attempts']+1
                 db().execute('UPDATE guests SET attempts=?,locked_until=? WHERE id=?',(attempts%5,int(time.time())+600 if attempts>=5 else 0,guest['id']))
             error = 'Login mislykkedes. Kontrollér oplysningerne, eller prøv igen senere.'
-    return render_template('page.html',guest_login=True,error=error)
+    return render_template('page.html',guest_login=True,error=error,username=request.form.get('username',request.args.get('bruger','')))
 
 
 @app.route('/s/<token>/ny-adgangskode',methods=['GET','POST'])
