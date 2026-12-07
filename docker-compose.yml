@@ -4,7 +4,7 @@ services:
     container_name: advent-calendar
     restart: unless-stopped
     ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3048}:8000"
+      - "${BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-3048}:8000"
     environment:
       SECRET_KEY: ${SECRET_KEY:?Advent Calendar kræver en krypteringsnøgle}
       FJORDHUB_URL: ${HUB_HTTPS_URL:?Angiv FjordHubs HTTPS-adresse}

@@ -1,3 +1,4 @@
+import ipaddress
 import hashlib
 import hmac
 import os
@@ -14,6 +15,7 @@ from zoneinfo import ZoneInfo
 import requests
 from cryptography.fernet import Fernet
 from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.datastructures import Headers
 from werkzeug.utils import secure_filename
 
@@ -71,9 +73,35 @@ def dates(cal):
     return days
 
 
+def https_request():
+    return request.is_secure or request.headers.get('X-Forwarded-Proto') == 'https'
+
+
+def local_address():
+    host = urlsplit(request.host_url).hostname
+    if host == 'localhost':
+        return True
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return addr.is_loopback or any(addr in net for net in LAN_NETWORKS)
+
+
+LAN_NETWORKS = tuple(ipaddress.ip_network(net) for net in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','fc00::/7'))
+
+
+class CalendarSessions(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app):
+        return https_request() or not local_address()
+
+
+app.session_interface = CalendarSessions()
+
+
 @app.before_request
 def csrf():
-    if request.endpoint != 'health' and not request.is_secure and request.headers.get('X-Forwarded-Proto') != 'https':
+    if request.endpoint != 'health' and not https_request() and not local_address():
         abort(403, 'Brug appens HTTPS-adresse.')
     if request.method == 'POST' and (not session.get('csrf') or not hmac.compare_digest(session['csrf'], request.form.get('csrf',''))):
         abort(403)
@@ -146,7 +174,7 @@ def shared(token):
 @app.get('/edit/<cid>')
 def edit(cid):
     cal = owned(cid)
-    return render_template('page.html',cal=cal, days=dates(cal), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+    return render_template('page.html',cal=cal, days=dates(cal), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
 
 
 @app.get('/s/<token>')
@@ -225,7 +253,7 @@ def invite(cid):
     with db():
         db().execute('INSERT INTO guests(id,calendar,username,password,initial,expires) VALUES(?,?,?,?,1,?)',
                      (secrets.token_hex(16),cid,username,generate_password_hash(password),expires.isoformat()))
-    return render_template('page.html',credentials=True,cal=cal,username=username,password=password,share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https'))
+    return render_template('page.html',credentials=True,cal=cal,username=username,password=password,share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'))
 
 
 @app.post('/edit/<cid>/invite/<gid>/revoke')
