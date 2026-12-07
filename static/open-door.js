@@ -13,6 +13,7 @@ dialog.addEventListener('click', event => {
 });
 dialog.addEventListener('close', () => {
   body.replaceChildren();
+  opener?.classList.remove('flap-open');
   opener?.focus({preventScroll:true});
 });
 
@@ -41,7 +42,7 @@ board.addEventListener('click', async event => {
     if (animate) {
       const to = dialog.getBoundingClientRect();
       const transform = `translate(${from.left-to.left}px,${from.top-to.top}px) scale(${from.width/to.width},${from.height/to.height})`;
-      dialog.animate([{transform}, {transform:'none'}], {duration:420, easing:'cubic-bezier(.22,.75,.22,1)'});
+      dialog.animate([{transform}, {transform:'none'}], {duration:800, easing:'ease-in-out'});
     }
   } catch {
     dialog.querySelector('h2').textContent = door.getAttribute('aria-label');
@@ -73,11 +74,12 @@ async function swingOpen(door, bounds) {
   }
   for (const label of door.children) face.append(label.cloneNode(true));
   document.body.append(face);
+  door.classList.add('flap-open');
   try {
     await face.animate([
-    {transform:'perspective(900px) rotateY(0deg)'},
-    {transform:'perspective(900px) rotateY(-100deg)'}
-  ], {duration:520, easing:'ease-in-out', fill:'forwards'}).finished;
+      {transform:'perspective(900px) rotateY(0deg)'},
+      {transform:'perspective(900px) rotateY(-84deg)'}
+    ], {duration:1100, endDelay:1000, easing:'ease-in-out', fill:'forwards'}).finished;
   } finally {
     face.remove();
   }
