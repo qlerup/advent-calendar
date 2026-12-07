@@ -3,3 +3,5 @@ gunicorn>=23,<27
 cryptography>=44
 requests>=2.32,<3
 sqlcipher3-binary>=0.5.4,<1
+reportlab>=4.2,<5
+pypdf>=5,<8

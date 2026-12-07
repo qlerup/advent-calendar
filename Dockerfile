@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --system --uid 10001 calendar && mkdir -p /data && chown calendar /data
-COPY app.py .
+COPY app.py calendar_export.py ./
 COPY templates templates
 COPY static static
 USER calendar

@@ -14,9 +14,11 @@ from zoneinfo import ZoneInfo
 
 import requests
 from cryptography.fernet import Fernet
-from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
+from flask import Flask, abort, g, redirect, render_template, request, session, url_for
 from flask.sessions import SecureCookieSessionInterface
-from werkzeug.datastructures import Headers
+from io import BytesIO
+from flask import send_file
+from calendar_export import build_export
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
@@ -109,7 +111,7 @@ def csrf():
 
 @app.after_request
 def headers(response):
-    response.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    response.headers.update({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     return response
 
 
@@ -174,7 +176,7 @@ def shared(token):
 @app.get('/edit/<cid>')
 def edit(cid):
     cal = owned(cid)
-    return render_template('page.html',cal=cal, days=dates(cal), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
+    return render_template('page.html',cal=cal, days=dates(cal), today=today(), editing=True, share=url_for('guest_login',token=decrypt(cal['token']),_external=True,_scheme='https' if https_request() else 'http'), guests=db().execute('SELECT id,username,expires FROM guests WHERE calendar=?',(cid,)).fetchall(), expiry=max(today(),date(cal['year'],12,31)))
 
 
 @app.get('/s/<token>')
@@ -226,17 +228,62 @@ def door_page(cal,num,editing,token):
 def file(token,num,fid):
     cal = shared(token)
     check_day(cal,num,True)
-    row = db().execute('SELECT name,data FROM files WHERE calendar=? AND number=? AND id=?',(cal['id'],num,fid)).fetchone() or abort(404)
+    return serve_file(cal,num,fid)
+
+
+@app.get('/edit/<cid>/<int:num>/file/<int:fid>')
+def editor_file(cid,num,fid):
+    cal = owned(cid)
+    check_day(cal,num)
+    return serve_file(cal,num,fid)
+
+
+def serve_file(cal,num,fid):
+    row = db().execute('SELECT name,data FROM files WHERE calendar=? AND number=? AND id=?',
+                       (cal['id'],num,fid)).fetchone() or abort(404)
     name = decrypt(row['name'])
     mime = media(name)
-    headers = Headers()
-    headers.set('Content-Disposition','inline' if mime else 'attachment', filename=secure_filename(name) or 'fil')
-    return Response(cipher.decrypt(row['data']),mimetype=mime or 'application/octet-stream',headers=headers)
+    return send_file(BytesIO(cipher.decrypt(row['data'])), mimetype=mime or 'application/octet-stream',
+                     download_name=secure_filename(name) or 'fil', as_attachment=not mime, conditional=True)
+
+
+@app.get('/edit/<cid>/download')
+def owner_download(cid):
+    return download_calendar(owned(cid))
+
+
+@app.get('/s/<token>/download')
+def guest_download(token):
+    return download_calendar(shared(token))
+
+
+def download_calendar(cal):
+    days = dates(cal)
+    if today() < max(days):
+        abort(404)
+    conn = db()
+    conn.execute('BEGIN')
+    doors = {row['number']: row for row in conn.execute('SELECT * FROM doors WHERE calendar=?', (cal['id'],))}
+    entries = []
+    for num, day in enumerate(days, 1):
+        door = doors.get(num)
+        files = [(f['id'], decrypt(f['name'])) for f in conn.execute(
+            'SELECT id,name FROM files WHERE calendar=? AND number=? ORDER BY id', (cal['id'],num))]
+        entries.append((num, day, decrypt(door['body']) if door else '', decrypt(door['link']) if door else '', files))
+
+    def read_file(fid):
+        return cipher.decrypt(conn.execute('SELECT data FROM files WHERE id=? AND calendar=?',
+                                           (fid, cal['id'])).fetchone()['data'])
+
+    title = decrypt(cal['title'])
+    stream, extension, mime = build_export(title, entries, media, read_file)
+    return send_file(stream, as_attachment=True, mimetype=mime,
+                     download_name=f"{secure_filename(title) or 'Kalender'}-{cal['year']}.{extension}")
 
 
 @app.template_filter('media')
 def media(name):
-    return {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm'}.get(Path(name).suffix.lower(),'')
+    return {'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.avif':'image/avif','.mov':'video/quicktime','.m4v':'video/mp4','.ogv':'video/ogg','.mp4':'video/mp4','.webm':'video/webm'}.get(Path(name).suffix.lower(),'')
 
 
 @app.post('/edit/<cid>/invite')

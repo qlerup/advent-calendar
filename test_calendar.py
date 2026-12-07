@@ -46,10 +46,42 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(post(receiver,first,password='December-gaver!',confirm='December-gaver!').status_code,302)
         self.assertEqual(get(receiver,file).data,b'min fil')
         self.assertIn(b'Overraskelse',get(receiver,path+'/1').data)
+        from datetime import date
+        from zipfile import ZipFile
+        from pypdf import PdfReader
+
+        with patch('app.today', return_value=date(2020,12,23)):
+            for route in (path, edit):
+                self.assertEqual(get(receiver if route == path else client,route+'/download').status_code,404)
+        pdf = get(receiver,path+'/download')
+        self.assertEqual(pdf.mimetype,'application/pdf')
+        doc = PdfReader(BytesIO(pdf.data))
+        self.assertIn('Overraskelse', doc.pages[0].extract_text())
+        self.assertEqual(doc.attachments['Låge 01 - gave.txt'],[b'min fil'])
+
+        post(client, edit+'/1', body='En julehilsen', files=[
+            (BytesIO(b'videoindhold'),'jul.mp4'), (BytesIO(b'billede'),'jul.jpg'),
+            (BytesIO(b'andet billede'),'jul.jpg')])
+        self.assertIn(b'<video',get(receiver,path+'/1').data)
+        self.assertIn(b'<img',get(client,edit+'/1').data)
+        with app.app_context():
+            video_id = db().execute('SELECT id FROM files WHERE calendar=? ORDER BY id LIMIT 1 OFFSET 1',(cal['id'],)).fetchone()[0]
+        for c, base in ((receiver,path),(client,edit)):
+            partial = c.get(f'{base}/1/file/{video_id}', base_url=origin, headers={'Range':'bytes=0-4'})
+            self.assertEqual((partial.status_code,partial.data),(206,b'video'))
+            with patch('app.today',return_value=date(2020,12,24)):
+                download = get(c,base+'/download')
+            self.assertEqual(download.mimetype,'application/zip')
+            with download, ZipFile(BytesIO(download.data)) as archive:
+                self.assertEqual(len([n for n in archive.namelist() if n.endswith('/')]),28)
+                self.assertEqual(archive.read('Låge 01/jul (2).jpg'),b'andet billede')
+                self.assertEqual(archive.read('Låge 01/jul.mp4'),b'videoindhold')
+                self.assertIn('En julehilsen',PdfReader(BytesIO(archive.read('Låge 01/Tekst.pdf'))).pages[0].extract_text())
         with patch('app.today',return_value=__import__('datetime').date(2020,11,30)):
             self.assertEqual(get(receiver,file).status_code,404)
         self.assertEqual(post(client,edit+'/invite/'+guest+'/revoke').status_code,302)
         self.assertEqual(get(receiver,file).status_code,403)
+        self.assertEqual(get(receiver,path+'/download').status_code,403)
         from pathlib import Path
         raw = (Path(storage.name)/'calendar.sqlite').read_bytes()
         self.assertFalse(raw.startswith(b'SQLite format'))

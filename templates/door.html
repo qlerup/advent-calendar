@@ -1,0 +1,39 @@
+{% macro gallery() %}
+{% for f in files %}
+  {% set name = f.name|read %}
+  {% set mime = name|media %}
+  {% set src = url_for('editor_file',cid=cal.id,num=num,fid=f.id) if editing else url_for('file',token=token,num=num,fid=f.id) %}
+  <figure class="attachment">
+    {% if mime.startswith('image/') %}<img loading="lazy" src="{{ src }}" alt="{{ name }}">
+    {% elif mime.startswith('video/') %}<video controls playsinline preload="metadata" src="{{ src }}" aria-label="{{ name }}"></video>{% endif %}
+    <figcaption><a href="{{ src }}" download>{{ name }}</a>
+    {% if editing %}<label><input type="checkbox" name="remove" value="{{ f.id }}"> Fjern ved gemning</label>{% endif %}</figcaption>
+  </figure>
+{% endfor %}
+{% endmacro %}
+<a href="{{ url_for('edit',cid=cal.id) if editing else url_for('view',token=token) }}">← {{ cal.title|read }}</a>
+<h1>{{ label(num) }}</h1>
+{% if editing %}
+<form method="post" enctype="multipart/form-data" class="composer">
+  {{ csrf() }}
+  <div class="choices">
+    <button class="choice" type="button" data-panel="message"><span aria-hidden="true">Aa</span>Opret tekst</button>
+    {% for kind, title, symbol, accept in [('images','Tilføj billeder','▧','.jpg,.jpeg,.png,.gif,.webp,.avif'), ('videos','Tilføj videoer','▷','.mp4,.m4v,.webm,.mov,.ogv')] %}
+    <label class="choice"><span aria-hidden="true">{{ symbol }}</span>{{ title }}<input class="picker" type="file" name="files" data-kind="{{ kind }}" multiple accept="{{ accept }}"></label>
+    {% endfor %}
+    <button class="choice" type="button" data-panel="link"><span aria-hidden="true">↗</span>Tilføj link</button>
+  </div>
+  <div id="message"><label>Tekst til lågen<textarea name="body" rows="5" placeholder="Skriv en hilsen …">{{ door.body|read if door }}</textarea></label></div>
+  <div id="link"><label>Link<input type="url" name="link" placeholder="https://" value="{{ door.link|read if door }}"></label></div>
+  <div id="selected" aria-live="polite"></div>
+  {{ gallery() }}
+  <details><summary>Andre filer</summary><label>Vælg filer<input type="file" name="files" multiple></label></details>
+  <footer><small>Maks. 64 MB samlet pr. gemning</small><button>Gem låge</button></footer>
+</form>
+<script defer src="{{ url_for('static',filename='door.js') }}"></script>
+{% else %}
+<div class="body">{{ door.body|read if door }}</div>
+{% if door and door.link|read %}<p><a rel="noreferrer" href="{{ door.link|read }}">{{ door.link|read }}</a></p>{% endif %}
+{{ gallery() }}
+{% if not files and (not door or not (door.body|read or door.link|read)) %}<p>Denne låge er tom.</p>{% endif %}
+{% endif %}
